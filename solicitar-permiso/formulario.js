@@ -94,7 +94,7 @@
       if (indicative !== p.indicative) {
         indicative = p.indicative; group = document.createElement('optgroup'); group.label = `Gamo ${indicative}`; $('persona').append(group);
       }
-      group.append(new Option(p.name, p.id));
+      group.append(new Option(p.jeo === true ? p.name + ' · JEO' : p.name, p.id));
     }
     $('persona').disabled = false;
     for (const id of ['ejercicio', 'ejercicio2']) $(id).replaceChildren(new Option('Selecciona el año', ''), ...config.years.map(y => new Option(String(y), String(y))));

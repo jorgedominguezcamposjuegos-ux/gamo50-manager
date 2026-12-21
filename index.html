@@ -2179,7 +2179,10 @@
                                   <TableBody>
                                     {agentes.map(agente => (
                                       <TableRow key={agente.id}>
-                                        <TableCell>{agente.nombre}</TableCell>
+                                        <TableCell>
+                                          {agente.nombre}
+                                          {agente.funcion === 'JEO' && <Chip label="JEO" size="small" sx={{ ml: 1 }} />}
+                                        </TableCell>
                                         <TableCell>{agente.categoria}</TableCell>
                                         <TableCell>{etiquetaGamo(agente.equipo)}</TableCell>
                                       </TableRow>
