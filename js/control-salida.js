@@ -21,7 +21,7 @@
     const start = serial(commission.fecha_inicio), end = serial(commission.fecha_fin);
     if (end <= start) throw new Error('La vuelta debe ser posterior al inicio de la comisión.');
     if (end - start + 1 > 27) throw new Error('Esta plantilla admite hasta 27 días. Amplía la plantilla antes de generar esta comisión.');
-    const people = data.efectivos.filter(e => !global.isAgentActiveOnDate || (global.isAgentActiveOnDate(e.nombre, new Date(commission.fecha_inicio + 'T12:00:00')) && global.isAgentActiveOnDate(e.nombre, new Date(commission.fecha_fin + 'T12:00:00'))));
+    const people = data.efectivos.filter(e => !global.isAgentActiveOnDate || (global.isAgentActiveOnDate(e.nombre, new Date(commission.fecha_inicio + 'T12:00:00'), e.alta_desde) && global.isAgentActiveOnDate(e.nombre, new Date(commission.fecha_fin + 'T12:00:00'), e.alta_desde)));
     const aggregate = commission.agregados || [];
     if (people.length > 50 || aggregate.length > 10) throw new Error('La plantilla admite 50 integrantes del grupo y 10 agregados.');
     const used = new Set();

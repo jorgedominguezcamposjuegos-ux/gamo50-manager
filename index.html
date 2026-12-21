@@ -39,10 +39,10 @@
   </script>
 
   <!-- Validation functions -->
-  <script src="js/validation.js"></script>
+  <script src="js/validation.js?v=pn-20270104"></script>
   <script src="js/permisos-compartidos.js?v=limites-locales"></script>
   <script src="js/jszip.min.js"></script>
-  <script src="js/control-salida.js?v=20261017-numericos"></script>
+  <script src="js/control-salida.js?v=altas-20270104"></script>
 
   <script>
     window.previsualizacionG50 = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
@@ -176,7 +176,8 @@
       { valor: 'BJ', etiqueta: 'BJ' },
       { valor: 'PT', etiqueta: 'PT' },
       { valor: 'CSA', etiqueta: 'CSA (Comisión como agregado)' },
-      { valor: 'OT', etiqueta: 'OT (Otros)' }
+      { valor: 'OT', etiqueta: 'OT (Otros)' },
+      { valor: 'PN', etiqueta: 'PN (Permiso de Navidad)' }
     ];
 
     function CamposEjercicioPermiso({ valor, onChange, disabled }) {
@@ -655,7 +656,7 @@
         const cursor = new Date(`${inicioComision}T00:00:00`);
         const fin = new Date(`${finComision}T00:00:00`);
         while (cursor <= fin) {
-          if (!isAgentActiveOnDate(empleado.nombre, cursor)) {
+          if (!isAgentActiveOnDate(empleado.nombre, cursor, empleado.alta_desde)) {
             return `No está activo el ${formatearFecha(cursor)}.`;
           }
           cursor.setDate(cursor.getDate() + 1);
@@ -667,14 +668,16 @@
       // Obtener estado de un empleado en un día específico
       const obtenerEstadoEmpleado = (empleado, fecha) => {
         const fechaDia = fechaClave(fecha);
+        if (empleado.alta_desde && fechaDia < empleado.alta_desde) return null;
         // Los permisos/situaciones administrativas tienen prioridad en su fecha concreta.
-        const permiso = data.permisos.find(p => {
+        const permisosDelDia = data.permisos.filter(p => {
           const inicio = fechaClave(p.fecha_inicio);
           const fin = fechaClave(p.fecha_fin);
           return p.policia_id === empleado.id && fechaDia >= inicio && fechaDia <= fin;
         });
         // Conservar también ejercicio, fechas solicitadas y revisión para que
         // editar desde un calendario no pierda metadatos ni use versión cero.
+        const permiso = permisosDelDia.find(p => p.tipo !== 'PN') || permisosDelDia[0];
         if (permiso) return { ...permiso, esPermiso: true };
 
         // Verificar si está activo
@@ -701,7 +704,7 @@
           const cursor = new Date(`${inicioComision}T00:00:00`);
           const finCursor = new Date(`${finComision}T00:00:00`);
           while (cursor <= finCursor) {
-            if (!isAgentActiveOnDate(empleado.nombre, cursor)) {
+            if (!isAgentActiveOnDate(empleado.nombre, cursor, empleado.alta_desde)) {
               tieneBajaDuranteComision = true;
               break;
             }
@@ -724,6 +727,7 @@
           case 'PT': return '#22c55e';
           case 'CS': return '#eab308';
           case 'CSA': return '#06b6d4';
+          case 'PN': return '#0f766e';
           case 'BJ': return '#ef4444';
           case 'BAJA': return '#6b7280';
           default: return '#ef4444';
@@ -1564,6 +1568,7 @@
             case 'AFG': return '#a855f7';
             case 'CS': return '#eab308';
             case 'CSA': return '#06b6d4';
+          case 'PN': return '#0f766e';
             case 'VA': return '#f97316';
             default: return '#ef4444';
           }
@@ -2033,6 +2038,7 @@
                       <Chip size="small" label="PT" sx={{bgcolor: '#22c55e', color: 'white'}} />
                       <Chip size="small" label="Comisión" sx={{bgcolor: '#eab308', color: 'white'}} />
                       <Chip size="small" label="CSA" sx={{bgcolor: '#06b6d4', color: 'white'}} />
+                      <Chip size="small" label="PN" sx={{bgcolor: '#0f766e', color: 'white'}} />
                     </Box>
                   </Box>
                   {renderCalendar()}

@@ -42,7 +42,8 @@ function generateUUID() {
  * @param {Date} targetDate - Fecha objetivo
  * @returns {boolean} - true si el agente está activo
  */
-function isAgentActiveOnDate(agentName, targetDate) {
+function isAgentActiveOnDate(agentName, targetDate, altaDesde) {
+  if (altaDesde && targetDate < parseDate(altaDesde)) return false;
   const date2026_07_05 = new Date(2026, 6, 5); // Julio es mes 6 en JS (0-indexed)
   const date2026_07_11 = new Date(2026, 6, 11);
   
@@ -86,7 +87,7 @@ function checkPermisoQuotas(data, permiso) {
   }
 
   // Tipos de permiso que no cuentan para las cuotas
-  const exemptTypes = ['AFG', 'BJ', 'CU', 'PT', 'CSA'];
+  const exemptTypes = ['AFG', 'BJ', 'CU', 'PT', 'CSA', 'PN'];
   
   if (!exemptTypes.includes(permiso.tipo)) {
     if (!permiso.fecha_inicio || !permiso.fecha_fin) {
@@ -234,7 +235,7 @@ function getDisponibilidad(data, fechaInicio, fechaFin) {
       let diaDisponible = true;
       
       // Verificar si el agente está activo en esta fecha
-      if (!isAgentActiveOnDate(efectivo.nombre, targetDate)) {
+      if (!isAgentActiveOnDate(efectivo.nombre, targetDate, efectivo.alta_desde)) {
         diaDisponible = false;
       }
       
@@ -355,7 +356,7 @@ function getComisionEfectivos(data, comision) {
   
   for (const e of data.efectivos) {
     // Verificar que el agente está activo en todo el rango
-    const activoRango = targetDates.every(td => isAgentActiveOnDate(e.nombre, td));
+    const activoRango = targetDates.every(td => isAgentActiveOnDate(e.nombre, td, e.alta_desde));
     
     if (!activoRango) continue;
     
