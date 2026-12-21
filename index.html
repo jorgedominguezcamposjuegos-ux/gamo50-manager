@@ -39,8 +39,8 @@
   </script>
 
   <!-- Validation functions -->
-  <script src="js/validation.js?v=pn-20270104"></script>
-  <script src="js/permisos-compartidos.js?v=limites-locales"></script>
+  <script src="js/validation.js?v=permisos-pn-pss"></script>
+  <script src="js/permisos-compartidos.js?v=permisos-pn-pss"></script>
   <script src="js/jszip.min.js"></script>
   <script src="js/control-salida.js?v=altas-20270104"></script>
 
@@ -177,7 +177,8 @@
       { valor: 'PT', etiqueta: 'PT' },
       { valor: 'CSA', etiqueta: 'CSA (Comisión como agregado)' },
       { valor: 'OT', etiqueta: 'OT (Otros)' },
-      { valor: 'PN', etiqueta: 'PN (Permiso de Navidad)' }
+      { valor: 'PN', etiqueta: 'PN (Permiso de Navidad)' },
+      { valor: 'PSS', etiqueta: 'PSS (Permiso de Semana Santa)' }
     ];
 
     function CamposEjercicioPermiso({ valor, onChange, disabled }) {
@@ -677,7 +678,7 @@
         });
         // Conservar también ejercicio, fechas solicitadas y revisión para que
         // editar desde un calendario no pierda metadatos ni use versión cero.
-        const permiso = permisosDelDia.find(p => p.tipo !== 'PN') || permisosDelDia[0];
+        const permiso = permisosDelDia.find(p => p.tipo !== 'PN' && p.tipo !== 'PSS') || permisosDelDia[0];
         if (permiso) return { ...permiso, esPermiso: true };
 
         // Verificar si está activo
@@ -728,6 +729,7 @@
           case 'CS': return '#eab308';
           case 'CSA': return '#06b6d4';
           case 'PN': return '#0f766e';
+          case 'PSS': return '#be185d';
           case 'BJ': return '#ef4444';
           case 'BAJA': return '#6b7280';
           default: return '#ef4444';
@@ -1578,6 +1580,7 @@
             case 'CS': return '#eab308';
             case 'CSA': return '#06b6d4';
           case 'PN': return '#0f766e';
+          case 'PSS': return '#be185d';
             case 'VA': return '#f97316';
             default: return '#ef4444';
           }
@@ -1758,6 +1761,9 @@
                               <TableCell><Chip label={p.tipo} size="small" color={p.tipo==='BJ'?'error':'default'} /></TableCell>
                               <TableCell>{formatearFecha(p.fecha_inicio)}</TableCell><TableCell>{formatearFecha(p.fecha_fin)}</TableCell>
                               <TableCell align="center">
+                                <IconButton size="small" color="primary" title="Editar permiso" aria-label="Editar permiso" onClick={() => handleDayClick(p.fecha_inicio, p)}>
+                                  <span className="material-icons" style={{fontSize: 20}}>edit</span>
+                                </IconButton>
                                 <IconButton size="small" color="error" onClick={() => handleDeletePermiso(p.id)}>
                                   <span className="material-icons" style={{fontSize: 20}}>delete</span>
                                 </IconButton>
@@ -2048,6 +2054,7 @@
                       <Chip size="small" label="Comisión" sx={{bgcolor: '#eab308', color: 'white'}} />
                       <Chip size="small" label="CSA" sx={{bgcolor: '#06b6d4', color: 'white'}} />
                       <Chip size="small" label="PN" sx={{bgcolor: '#0f766e', color: 'white'}} />
+                      <Chip size="small" label="PSS" sx={{bgcolor: obtenerColorEstado({ tipo: 'PSS' }), color: 'white'}} />
                     </Box>
                   </Box>
                   {renderCalendar()}

@@ -736,7 +736,7 @@ else root.PermisosAdaptadorG50 = api;
     return a.estadoParaComparar(read, cal.configuracion());
   }
   function preparar(snapshot, form, id, force, now) {
-    if (!['AP', 'VA', 'AFG', 'CH', 'CU', 'BJ', 'PT', 'CSA', 'OT'].includes(form.tipo)) throw new Error('Selecciona un tipo de permiso válido.');
+    if (!['AP', 'VA', 'AFG', 'CH', 'CU', 'BJ', 'PT', 'CSA', 'OT', 'PN', 'PSS'].includes(form.tipo)) throw new Error('Selecciona un tipo de permiso válido.');
     const state = estado(snapshot, now);
     const original = state.permits.find(p => p.id === form.id);
     if (form.id && (!original || original.personId !== form.policia_id)) throw c.conflicto('El permiso ha cambiado o ya no existe. Actualiza la pantalla.');

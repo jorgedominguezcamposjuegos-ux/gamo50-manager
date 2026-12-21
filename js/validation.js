@@ -87,7 +87,7 @@ function checkPermisoQuotas(data, permiso) {
   }
 
   // Tipos de permiso que no cuentan para las cuotas
-  const exemptTypes = ['AFG', 'BJ', 'CU', 'PT', 'CSA', 'PN'];
+  const exemptTypes = ['AFG', 'BJ', 'CU', 'PT', 'CSA', 'PN', 'PSS'];
   
   if (!exemptTypes.includes(permiso.tipo)) {
     if (!permiso.fecha_inicio || !permiso.fecha_fin) {
