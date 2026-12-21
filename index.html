@@ -835,6 +835,15 @@
       }, [!!data]);
 
       React.useEffect(() => {
+        if (!data || !window.firebaseInitialized) return;
+        return window.firebaseDB.collection('efectivos').onSnapshot({ includeMetadataChanges: true }, snapshot => {
+          if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+          const efectivos = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+          setData(actual => actual ? { ...actual, efectivos } : actual);
+        }, () => setSnackbar({ open: true, message: 'No se pudo actualizar la plantilla desde Firebase.', severity: 'warning' }));
+      }, [!!data]);
+
+      React.useEffect(() => {
         if (!data || fechaConsultaInicio > fechaConsultaFin) return;
         setDisponibilidad(actual => actual ? getDisponibilidad(data, fechaConsultaInicio, fechaConsultaFin) : actual);
       }, [data, fechaConsultaInicio, fechaConsultaFin]);
