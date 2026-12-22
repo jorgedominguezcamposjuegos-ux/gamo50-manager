@@ -51,9 +51,23 @@ function google(now = stamp) {
       next.privateStore = clone(plan.privateStore); next.control = { ...next.control, ...plan.controlChanges, version: plan.nextVersion }; snapshot = next;
     }
   }; } };
-  return { c: context, sent, properties, snapshot: () => clone(snapshot), failCommit: v => { failCommit = v; }, failMail: v => { failMail = v; }, quota: n => { quota = n; }, conflict: () => { conflict = true; }, control: patch => Object.assign(snapshot.control, patch) };
+  return { c: context, sent, properties, snapshot: () => clone(snapshot), saldo: data => { snapshot.saldo = data; }, failCommit: v => { failCommit = v; }, failMail: v => { failMail = v; }, quota: n => { quota = n; }, conflict: () => { conflict = true; }, control: patch => Object.assign(snapshot.control, patch) };
 }
 const input = { key: 'envio-ficticio-00000001', personId: 'p1-51', email: 'persona@ejemplo.invalid', action: 'SOLICITAR', type: 'AP', segments: [{ exercise: 2027, start: '2027-02-08', end: '2027-02-08' }] };
+test('El incremento de AP entra en vigor a medianoche peninsular y no cambia las VA', () => {
+  const codigo = '00000000000040008000000000000001';
+  const saldo = { personId: 'p1-51', ap: 6, va: 23, apIncremento: { desde: '2027-09-10', dias: 2 } };
+  const antes = google('2027-09-09T21:59:59Z');
+  const despues = google('2027-09-09T22:00:00Z');
+  for (const [g, ap] of [[antes, 6], [despues, 8]]) {
+    g.saldo(saldo);
+    const resultado = g.c.consultarSaldo2027(codigo);
+    assert.equal(resultado.AP, ap);
+    assert.equal(resultado.VA, 23);
+  }
+  despues.saldo({ personId: 'p1-51', ap: 6, va: 22 });
+  assert.equal(despues.c.consultarSaldo2027(codigo).AP, 6);
+});
 test('El acuse de verano no concede. Solo el administrador confirma y graba el tramo aprobado', () => {
   const g = google('2027-05-04T18:00:00Z');
   const plan = { principal: [{ start: '2027-07-12', end: '2027-07-16' }] };

@@ -109,6 +109,8 @@ function consultarSaldo2027(code) {
     if (!person) throw new Error('El código personal no es válido.');
     const counters = PermisosSim.contadores({ ...state, permits: state.permits.filter(p => p.personId === person.id) });
     const usado = counters.find(p => p.exercise === 2027) || { AP: 0, VA: 0, sueltas: 0 };
-    return { readOnly: true, value: { name: person.nombre, AP: saldo.ap, VA: saldo.va, usado } };
+    const hoy = PermisosSim.partesPeninsula(now).fecha;
+    const AP = saldo.ap + (saldo.apIncremento && hoy >= saldo.apIncremento.desde ? saldo.apIncremento.dias : 0);
+    return { readOnly: true, value: { name: person.nombre, AP, VA: saldo.va, usado } };
   }, { kind: 'balance', hash: huellaG50_(code) });
 }
