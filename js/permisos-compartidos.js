@@ -1,7 +1,92 @@
 /* Generado por integracion-permisos/preparar-web.cjs. Editar las fuentes, no este paquete. */
+(function (root) {
+  'use strict';
+
+  const clave = value => String(value || '').slice(0, 10);
+  const cruza = (a, b, c, d) => Boolean(a && b && c && d && a <= d && c <= b);
+  const diasEntre = (a, b) => (Date.parse(b) - Date.parse(a)) / 86400000;
+  const esAPoVA = p => ['AP', 'VA'].includes(p.type || p.tipo);
+
+  function diasHabiles(inicio, fin, calendario) {
+    const start = Date.parse(inicio), end = Date.parse(fin);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) throw new Error('Comprueba las fechas.');
+    const fechas = [];
+    for (let cursor = start; cursor <= end; cursor += 86400000) {
+      const fecha = new Date(cursor);
+      if (!calendario.calendarioAnos.includes(fecha.getUTCFullYear())) throw new Error('Falta el calendario oficial del año seleccionado.');
+      const iso = fecha.toISOString().slice(0, 10);
+      if (![0, 6].includes(fecha.getUTCDay()) && !calendario.festivos.includes(iso)) fechas.push(iso);
+    }
+    return fechas;
+  }
+
+  function avisoFamiliar(form, calendario) {
+    if (!['AFG', 'FA'].includes(form.tipo)) return '';
+    const habiles = diasHabiles(form.fecha_inicio, form.fecha_fin, calendario);
+    let dias;
+    if (form.tipo === 'AFG') dias = ({ cercano: 5, segundo: 4 })[form.familiar_vinculo];
+    else if (form.familiar_vinculo === 'cercano') dias = 10;
+    else if (form.familiar_vinculo === 'segundo') dias = ({ misma: 3, distinta: 5 })[form.familiar_localidad];
+    if (!dias) return 'El periodo seleccionado contiene ' + habiles.length + ' días hábiles. Faltan datos para comparar con los que corresponden al supuesto.';
+    const mensajes = [];
+    if (form.tipo === 'FA') {
+      const demora = diasEntre(form.familiar_fecha, form.fecha_inicio);
+      if (!Number.isFinite(demora)) mensajes.push('Indica la fecha del fallecimiento para comprobar el plazo de inicio.');
+      else if (demora < 0 || demora > 28) mensajes.push('El inicio queda fuera del plazo de cuatro semanas desde el fallecimiento.');
+    }
+    if (habiles.length !== dias) mensajes.push('El permiso prevé ' + dias + ' días hábiles. El periodo seleccionado contiene ' + habiles.length + '.');
+    if (mensajes.length) mensajes.push('Confirma manualmente cualquier día libre adicional o tramo de disfrute.');
+    return mensajes.join('\n');
+  }
+
+  function aplicaDispensa(persona, comision) {
+    const dispensa = persona.dispensa_alojamiento;
+    const inicio = clave(comision.fecha_inicio), fin = clave(comision.fecha_fin);
+    return Boolean(comision.con_alojamiento === true && dispensa &&
+      diasEntre(inicio, fin) >= 2 && cruza(inicio, fin, dispensa.inicio, dispensa.fin));
+  }
+
+  function comisionPorMinuta(persona, comisiones, permisos, periodos) {
+    return comisiones.find(comision => {
+      const inicio = clave(comision.fecha_inicio), fin = clave(comision.fecha_fin);
+      if ((persona.altaDesde && persona.altaDesde > inicio) ||
+          !periodos.some(p => p && cruza(inicio, fin, p.coverageStart, p.coverageEnd))) return false;
+      return aplicaDispensa(persona, comision) || permisos.some(p =>
+        p.personId === persona.id && esAPoVA(p) && cruza(inicio, fin, p.coverageStart, p.coverageEnd));
+    });
+  }
+
+  function avisosMinimos(plantilla, incidencias, fecha) {
+    const grupos = [
+      { nombre: 'GO', minimo: 33, personas: plantilla },
+      ...['51', '54', '57'].map(so => ({
+        nombre: 'SO ' + so, minimo: 10, personas: plantilla.filter(p => String(p.so) === so)
+      })),
+      ...['52', '53', '55', '56', '58', '59'].map(equipo => ({
+        nombre: 'Gamo ' + equipo, minimo: 6, personas: plantilla.filter(p => String(p.equipo) === equipo)
+      }))
+    ];
+    return grupos.flatMap(({ nombre, minimo, personas }) => {
+      const ausentes = personas.filter(p => incidencias.has(p.id)).map(p => ({
+        id: p.id, nombre: p.nombre, motivo: incidencias.get(p.id)
+      }));
+      const disponibles = personas.length - ausentes.length;
+      return disponibles >= minimo ? [] : [{
+        fecha, nombre, minimo, plantilla: personas.length, disponibles, faltan: minimo - disponibles, ausentes
+      }];
+    });
+  }
+
+  const api = { clave, cruza, diasEntre, diasHabiles, avisoFamiliar, aplicaDispensa, comisionPorMinuta, avisosMinimos };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ReglasG50 = api;
+})(typeof globalThis === 'undefined' ? this : globalThis);
+
+
 /* Motor puro de simulación: no red, credenciales, Gmail, Firebase ni almacenamiento. */
 (function (root) {
   'use strict';
+  const reglasG50 = typeof module !== 'undefined' && module.exports ? require('../js/reglas-g50.js') : root.ReglasG50;
   const DAY = 86400000;
   const clone = value => JSON.parse(JSON.stringify(value));
   const normalizar = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
@@ -125,11 +210,13 @@
     }
     return state;
   }
-  function persona(fields, state) {
+  function persona(fields, state, receivedAt) {
     const matches = state.people.filter(p => normalizar(p.nombre) === normalizar(fields.nombre));
     if (matches.length !== 1) fallo('DATOS', matches.length ? 'El nombre es ambiguo; no identifica a un único integrante.' : 'El nombre y apellidos no coinciden con un integrante de la plantilla.');
     const person = matches[0];
-    if (String(person.indicativo) !== fields.indicativo) fallo('DATOS', 'El indicativo no coincide con el del integrante. Corrige el correo.');
+    const indicativoAnteriorValido = person.indicativoAnterior === fields.indicativo
+      && Date.parse(receivedAt) < Date.parse(person.reorganizadoEn);
+    if (String(person.indicativo) !== fields.indicativo && !indicativoAnteriorValido) fallo('DATOS', 'El indicativo no coincide con el del integrante. Corrige el correo.');
     if (person.so === 'EM' || String(person.indicativo) === '50') fallo('EM', 'El Equipo de Mando se gestiona manualmente y no solicita por correo.');
     return person;
   }
@@ -139,7 +226,7 @@
     }
   }
   function preparar(fields, message, state) {
-    const person = persona(fields, state);
+    const person = persona(fields, state, message.receivedAt);
     return prepararPeriodo(fields, message, state, person, false);
   }
   function prepararManual(fields, personId, state, now) {
@@ -178,6 +265,9 @@
     }
     candidate.start = segments[0].start;
     candidate.end = segments[segments.length - 1].end;
+    if (person.altaDesde && candidate.start < person.altaDesde) {
+      fallo('ALTA', 'El permiso solo puede empezar a partir del ' + formato(person.altaDesde) + ', fecha de incorporación.');
+    }
     if (!manual && candidate.start <= received) fallo('ANTELACION', 'No se puede solicitar para el mismo día de recepción ni para un día pasado.');
     if (!manual && candidate.start > dosMeses(received)) fallo('ANTELACION', `El inicio supera los dos meses naturales desde la recepción: límite ${formato(dosMeses(received))}.`);
     candidate.coverageStart = candidate.start;
@@ -223,12 +313,14 @@
     return { kind: 'rejected', code: 'LIMITACION_MANUAL', reason: 'Motivo: ' + [...new Set(reasons)].join(' / '), details: [] };
   }
   const esCuota = permit => ['AP', 'VA'].includes(permit.type);
+  const esVaSuelta = permit => permit.type === 'VA' && !permit.annualVacation &&
+    (permit.looseVacation === true || permit.start === permit.end);
   function cargos(permit, state) {
     if (!esCuota(permit)) return [];
     const cutoff = state.config.inicioContadores;
     if (permit.end < cutoff) return [];
     if (permit.charges) return permit.charges;
-    const loose = permit.type === 'VA' && (permit.looseVacation === true || permit.start === permit.end);
+    const loose = esVaSuelta(permit);
     const segments = permit.segments || [];
     if (permit.type === 'VA' && !loose) comprobarCalendario(permit.start < cutoff ? cutoff : permit.start, permit.end, state.config);
     return segments.map(s => ({ exercise: s.exercise, dates: s.end < cutoff ? [] : fechas(s.start < cutoff ? cutoff : s.start, s.end).filter(date => permit.type === 'AP' || loose || habil(date, state.config)) }));
@@ -243,7 +335,7 @@
         if (!rows.has(key)) rows.set(key, { personId: permit.personId, exercise: charge.exercise, AP: 0, VA: 0, sueltas: 0 });
         const row = rows.get(key);
         row[permit.type] += days;
-        if (permit.type === 'VA' && (permit.looseVacation === true || permit.start === permit.end)) row.sueltas += days;
+        if (esVaSuelta(permit)) row.sueltas += days;
       }
     }
     return [...rows.values()].sort((a, b) => a.personId.localeCompare(b.personId) || a.exercise - b.exercise);
@@ -255,7 +347,7 @@
     if (candidate.looseVacation) {
       for (const charge of candidate.charges || []) {
         if (charge.exercise < 2027) continue;
-        const count = other.filter(p => p.personId === candidate.personId && p.type === 'VA' && (p.looseVacation === true || p.start === p.end))
+        const count = other.filter(p => p.personId === candidate.personId && esVaSuelta(p))
           .flatMap(p => cargos(p, state)).filter(c => c.exercise === charge.exercise).reduce((total, c) => total + c.dates.length, 0);
         if (count + charge.dates.length > 5) return { kind: 'rejected', code: 'VA_SUELTAS', reason: `Esta petición supera el máximo de 5 VA sueltas con cargo a ${charge.exercise}: ya tiene ${count} concedidas y solicita ${charge.dates.length}. No pasa a espera.`, details: [] };
       }
@@ -263,7 +355,7 @@
     const person = state.people.find(p => p.id === candidate.personId);
     const reasons = new Set(), details = [];
     for (const date of fechas(candidate.coverageStart, candidate.coverageEnd)) {
-      const absentIds = new Set(other.filter(p => esCuota(p) && p.coverageStart <= date && p.coverageEnd >= date).map(p => p.personId));
+      const absentIds = new Set(other.filter(p => esCuota(p) && !p.annualVacation && p.coverageStart <= date && p.coverageEnd >= date).map(p => p.personId));
       absentIds.add(candidate.personId);
       const absent = state.people.filter(p => absentIds.has(p.id) && p.so !== 'EM' && String(p.indicativo) !== '50');
       const global = absent.filter(p => p.funcion !== 'JSO').length;
@@ -276,6 +368,15 @@
       if (dayReasons.length) details.push(`${formato(date)}: ${dayReasons.join(', ')}`);
     }
     return reasons.size ? { kind: 'waiting', code: 'CUPO_MANDO', reason: `En espera por ${[...reasons].join('; ')}. No se concede ningún día parcialmente.`, details } : { kind: 'granted', code: 'OK', reason: 'Cumple las reglas en todo el periodo y su cobertura.', details: [] };
+  }
+  function resultadoMinuta(state, persona, periodos) {
+    const comision = reglasG50.comisionPorMinuta(persona, state.comisiones || [], state.permits, periodos);
+    if (!comision) return null;
+    return {
+      kind: 'rejected', code: 'MINUTA_COMISION',
+      reason: `La petición afecta a la comisión de tu grupo del ${formato(comision.fecha_inicio)} al ${formato(comision.fecha_fin)}. Debes tramitarla mediante minuta al mando que queda en base.`,
+      details: []
+    };
   }
   function preview(candidate) {
     if (!candidate || !candidate.start) return null;
@@ -307,12 +408,14 @@
       events.push(e); state.history.push(e);
     };
     const reference = () => `G50-${String(state.sequence++).padStart(5, '0')}`;
-    const rootFor = candidate => {
+    const rootFor = (candidate, person) => {
       const request = state.requests.find(r => r.reference === candidate.reference);
       const permit = state.permits.find(p => p.reference === candidate.reference);
       if (permit?.origin === 'manual') fallo('MANUAL', 'Los permisos grabados manualmente solo se modifican o cancelan en la app.');
       if (!request || request.personId !== candidate.personId || permit && permit.personId !== candidate.personId) fallo('REFERENCIA', 'La referencia no existe o no corresponde a esa persona.');
       if (['cancelled', 'rejected', 'expired'].includes(request.status) && !permit) fallo('REFERENCIA', 'La solicitud ya está cerrada. Envía una nueva solicitud si procede.');
+      const minuta = resultadoMinuta(state, person, [permit, request.pending, candidate]);
+      if (minuta) fallo(minuta.code, minuta.reason);
       const start = permit?.start || request.pending?.start;
       if (start && start <= partesPeninsula(candidate.receivedAt).fecha) fallo('INICIADO', 'El permiso ya había comenzado cuando se recibió el correo.');
       return { request, permit };
@@ -326,7 +429,7 @@
         seen.add(mail.id); state.processed.push(mail.id);
         const fields = leerCorreo(mail.body);
         if (fields.action === 'SOLICITAR' && fields.reference) fallo('DATOS', 'Una solicitud nueva no debe incluir una referencia previa.');
-        accepted.push({ mail, fields, person: persona(fields, state) });
+        accepted.push({ mail, fields, person: persona(fields, state, mail.receivedAt) });
       } catch (error) {
         if (!seen.has(mail.id)) { seen.add(mail.id); state.processed.push(mail.id); }
         notify({ messageId: mail.id, to: mail.from, status: ['DATOS', 'REFERENCIA'].includes(error.code) ? 'incomplete' : 'rejected', reason: error.message, details: error.details || [] });
@@ -338,11 +441,11 @@
       const { mail, fields, person } = input;
       try {
         const c = { ...fields, personId: person.id, receivedAt: mail.receivedAt };
-        const { request } = rootFor(c);
+        const { request } = rootFor(c, person);
         state.permits = state.permits.filter(p => p.reference !== request.reference);
         request.pending = null; request.status = 'cancelled';
         notify({ messageId: mail.id, to: mail.from, personId: person.id, reference: request.reference, status: 'cancelled', reason: 'Cancelada la solicitud o permiso y todas sus modificaciones pendientes. Los contadores se han recalculado.' });
-      } catch (error) { notify({ messageId: mail.id, to: mail.from, status: 'rejected', reference: fields.reference, reason: error.message, details: [] }); }
+      } catch (error) { notify({ messageId: mail.id, to: mail.from, personId: person.id, status: 'rejected', reference: fields.reference, reason: error.message, details: [] }); }
     }
     for (const input of accepted.filter(x => x.fields.action !== 'CANCELAR')) {
       const { mail, fields, person } = input;
@@ -354,7 +457,7 @@
           ref = reference();
           state.requests.push({ reference: ref, personId: person.id, status: 'pending', pending: candidate });
         } else {
-          const { request } = rootFor(candidate);
+          const { request } = rootFor(candidate, person);
           if (request.pending && instante(request.pending.receivedAt) > instante(mail.receivedAt)) fallo('ANTIGUA', 'Ya existe una modificación posterior a este correo.');
           request.pending = candidate; // Solo la última propuesta pendiente.
         }
@@ -367,6 +470,12 @@
       const modification = Boolean(original);
       const expires = original && original.start < c.start ? original.start : c.start;
       const base = { messageId: c.messageId, to: c.from, personId: c.personId, reference: request.reference, modification, preview: preview(c) };
+      const minuta = resultadoMinuta(state, state.people.find(p => p.id === c.personId) || {}, [original, c]);
+      if (minuta) {
+        request.pending = null; request.status = original ? 'granted' : 'rejected';
+        notify({ ...base, status: 'rejected', code: minuta.code, reason: minuta.reason, details: [] });
+        continue;
+      }
       if (c.queued && today >= expires) {
         request.pending = null; request.status = original ? 'granted' : 'expired';
         notify({ ...base, status: 'expired', reason: `La espera caducó a las 00:00 del ${formato(expires)}, en horario de España peninsular.`, details: [] }); continue;
@@ -442,7 +551,8 @@
       }
       if (meta.segments[0].start !== meta.start || meta.segments.at(-1).end !== meta.end) throw new Error('Los tramos deben cubrir todo el permiso solicitado.');
     } else if (meta.segments.length || meta.coverageEnd !== meta.end) throw new Error('Esta situación administrativa no admite cargos ni extensión automática.');
-    const looseVacation = type === 'VA' && (meta.looseVacation === true || meta.start === meta.end);
+    if (meta.annualVacation && (type !== 'VA' || meta.origin !== 'manual' || meta.looseVacation)) throw new Error('Las vacaciones de verano deben ser VA ordinarias de gestión manual.');
+    const looseVacation = type === 'VA' && !meta.annualVacation && (meta.looseVacation === true || meta.start === meta.end);
     if (meta.looseVacation === true && type !== 'VA') throw new Error('Solo una VA puede llevar la modalidad de días sueltos.');
     if (looseVacation && m.dia(meta.end) - m.dia(meta.start) + 1 > 5) throw new Error('Las VA sueltas no pueden superar cinco días consecutivos.');
     if ((type !== 'VA' || looseVacation) && meta.coverageEnd !== meta.end) throw new Error('Solo una VA de varios días puede ampliar su cobertura al fin de semana posterior.');
@@ -451,7 +561,8 @@
   function crear(candidate, options) {
     if (!candidate || typeof candidate.personId !== 'string' || !candidate.personId || typeof candidate.type !== 'string' || !candidate.type) throw new Error('Falta integrante o tipo de permiso.');
     const meta = validar({ schema: 1, origin: options?.origin, reference: options?.reference || null, exception: options?.exception === true,
-      looseVacation: candidate.looseVacation === true || candidate.type === 'VA' && candidate.start === candidate.end,
+      looseVacation: !candidate.annualVacation && (candidate.looseVacation === true || candidate.type === 'VA' && candidate.start === candidate.end),
+      ...(candidate.annualVacation ? { annualVacation: true } : {}),
       start: candidate.start, end: candidate.end, coverageStart: candidate.coverageStart || candidate.start, coverageEnd: candidate.coverageEnd || candidate.end,
       segments: (candidate.segments || []).map(s => ({ exercise: s.exercise, start: s.start, end: s.end })) }, candidate.type);
     return { policia_id: candidate.personId, tipo: candidate.type, fecha_inicio: meta.coverageStart, fecha_fin: meta.coverageEnd, g50: JSON.stringify(meta) };
@@ -464,8 +575,9 @@
     // y el calendario común vigente, no cifras copiadas de un formulario.
     return { id: document.id, personId: document.policia_id, type: document.tipo, origin: meta.origin, reference: meta.reference,
       start: meta.start, end: meta.end, coverageStart: meta.coverageStart, coverageEnd: meta.coverageEnd,
-      segments: meta.segments, singleVacation: document.tipo === 'VA' && meta.start === meta.end,
-      looseVacation: document.tipo === 'VA' && (meta.looseVacation === true || meta.start === meta.end), exception: meta.exception };
+      segments: meta.segments, singleVacation: document.tipo === 'VA' && !meta.annualVacation && meta.start === meta.end,
+      looseVacation: document.tipo === 'VA' && !meta.annualVacation && (meta.looseVacation === true || meta.start === meta.end), exception: meta.exception,
+      ...(meta.annualVacation ? { annualVacation: true } : {}) };
   }
   const api = { crear, leer };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -507,7 +619,11 @@ function leer(snapshot, options = {}) {
     if (!p.nombre || typeof p.nombre !== 'string' || grupos[equipo] !== so || !['Mando', 'JSO', 'JEO', 'Componente'].includes(p.funcion)) {
       issue('efectivos', p.id, 'DISTRIBUCION_NO_VALIDADA');
     }
-    return { id: p.id, nombre: p.nombre, indicativo: equipo, so, funcion: p.funcion, categoria: p.categoria || '' };
+    return { id: p.id, nombre: p.nombre, indicativo: equipo, so, funcion: p.funcion, categoria: p.categoria || '',
+      ...(p.dispensa_alojamiento ? { dispensa_alojamiento: p.dispensa_alojamiento } : {}),
+      ...(p.alta_desde ? { altaDesde: p.alta_desde } : {}),
+      ...(p.funcion === 'JEO' && p.mostrar_jeo_en_formulario === true ? { mostrarJEO: true } : {}),
+      ...(p.indicativo_anterior && p.reorganizado_en ? { indicativoAnterior: p.indicativo_anterior, reorganizadoEn: p.reorganizado_en } : {}) };
   }).sort((a, b) => {
     const orden = v => ['EM', '50'].includes(String(v)) ? 0 : Number(v) || 9999;
     const categorias = { Inspector: 0, Subinspector: 1, Oficial: 2, 'Policía': 3 };
@@ -704,10 +820,12 @@ else root.PermisosAdaptadorG50 = api;
   const f = node ? require('./formato-permiso.js') : root.PermisosFormato;
   const c = node ? require('./coordinacion.js') : root.PermisosCoordinacion;
   const cal = node ? require('./calendario-granada.js') : root.PermisosCalendario;
+  const reglas = node ? require('../js/reglas-g50.js') : root.ReglasG50;
   function edicion(p) {
     const result = { ...p, ejercicio: '', repartir: false, ejercicio2: '', corte: '' };
     if (p.g50 !== undefined) {
       const meta = f.leer(p);
+      result.annualVacation = meta.annualVacation === true;
       result.fecha_inicio = meta.start; result.fecha_fin = meta.end;
       result.looseVacation = meta.looseVacation === true;
       result.ejercicio = meta.segments[0]?.exercise || '';
@@ -736,7 +854,7 @@ else root.PermisosAdaptadorG50 = api;
     return a.estadoParaComparar(read, cal.configuracion());
   }
   function preparar(snapshot, form, id, force, now) {
-    if (!['AP', 'VA', 'AFG', 'CH', 'CU', 'BJ', 'PT', 'CSA', 'OT', 'PN', 'PSS'].includes(form.tipo)) throw new Error('Selecciona un tipo de permiso válido.');
+    if (!['AP', 'VA', 'AFG', 'FA', 'CH', 'CU', 'BJ', 'PT', 'CSA', 'OT', 'PN', 'PSS'].includes(form.tipo)) throw new Error('Selecciona un tipo de permiso válido.');
     const state = estado(snapshot, now);
     const original = state.permits.find(p => p.id === form.id);
     if (form.id && (!original || original.personId !== form.policia_id)) throw c.conflicto('El permiso ha cambiado o ya no existe. Actualiza la pantalla.');
@@ -744,19 +862,27 @@ else root.PermisosAdaptadorG50 = api;
     m.dia(start); m.dia(end);
     if (start > end) throw new Error('La fecha final es anterior al inicio.');
     if (!state.people.some(p => p.id === form.policia_id)) throw new Error('Integrante no encontrado.');
+    const aviso = reglas.avisoFamiliar(form, state.config);
+    if (aviso && !force) {
+      const error = new Error(aviso + '\n\n¿Confirmas guardar este periodo?');
+      error.code = 'G50_AVISO';
+      throw error;
+    }
     let candidate;
     if (['AP', 'VA'].includes(form.tipo)) {
       const segments = tramos(form);
-      const looseVacation = form.tipo === 'VA' && (start === end || form.looseVacation === true && m.dia(end) - m.dia(start) + 1 <= 5);
-      if (original && original.type === form.tipo && original.start === start && original.end === end && looseVacation === (original.looseVacation === true || original.type === 'VA' && original.start === original.end)) {
+      const annualVacation = form.tipo === 'VA' && original?.annualVacation === true;
+      const looseVacation = !annualVacation && form.tipo === 'VA' && (start === end || form.looseVacation === true && m.dia(end) - m.dia(start) + 1 <= 5);
+      if (original && original.type === form.tipo && original.start === start && original.end === end && looseVacation === (original.looseVacation === true || !annualVacation && original.type === 'VA' && original.start === original.end)) {
         // Una reclasificación de cargo no cambia ni normaliza la cobertura de
         // una concesión previa, incluso si acababa en domingo.
         candidate = { personId: form.policia_id, type: form.tipo, start, end, coverageStart: original.coverageStart, coverageEnd: original.coverageEnd, segments, singleVacation: form.tipo === 'VA' && start === end, looseVacation };
       } else {
         candidate = m.prepararManual({ type: form.tipo, segments, looseVacation }, form.policia_id, state, now);
       }
+      if (annualVacation) Object.assign(candidate, { annualVacation, looseVacation: false });
       const person = state.people.find(p => p.id === candidate.personId);
-      const result = person.so === 'EM' ? { kind: 'granted' } : m.evaluar(candidate, state, original);
+      const result = person.so === 'EM' || annualVacation ? { kind: 'granted' } : m.evaluar(candidate, state, original);
       if (result.kind !== 'granted' && !force) {
         const error = new Error(result.reason + '\n\n¿Deseas grabar el permiso manualmente de todas formas?'); error.code = 'G50_AVISO'; throw error;
       }

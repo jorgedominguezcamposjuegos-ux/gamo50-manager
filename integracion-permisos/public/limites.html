@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Limitar permisos · G50</title>
+<link rel="stylesheet" href="estilos.css">
+<style>
+main{max-width:1150px}.botones{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.botones button{width:auto;margin:4px 0;padding:9px 13px}.equipos{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.equipos fieldset{margin:0}.equipos label{display:flex;align-items:center;gap:8px;margin:7px 0;font-weight:400}.equipos h3{font-size:13px;color:#34557d;margin:13px 0 5px}.equipos label input{width:19px}.motivo{width:100%;padding:10px;font:inherit;border:1px solid #ccd8e7;border-radius:6px;color:inherit}#vista-correo,.motivo-guardado{white-space:pre-wrap;overflow-wrap:anywhere}dialog{border:1px solid #ccd8e7;border-radius:10px;max-width:calc(100% - 32px);color:inherit}dialog::backdrop{background:#13264580}@media(max-width:480px){.equipos{grid-template-columns:1fr}}
+</style></head><body><main>
+<header><p class="eyebrow">GAMO 50 · GESTIÓN PRIVADA</p><h1>Limitar permisos</h1></header>
+<p id="estado" role="status">Cargando la gestión privada…</p>
+<button id="recargar" type="button" class="secundario" hidden>Volver a cargar</button>
+<div id="contenido" hidden>
+<section class="panel">
+  <h2 id="titulo-form">Nueva limitación de AP y VA</h2>
+  <p class="ayuda">Si el periodo solicitado coincide con algún día limitado, se rechaza la solicitud completa. Los permisos ya concedidos se conservan.</p>
+  <form id="regla">
+    <div class="dos-columnas">
+      <div><label for="inicio">Primer día</label><input id="inicio" type="date" required></div>
+      <div><label for="fin">Último día</label><input id="fin" type="date" aria-describedby="ayuda-fin"><p class="ayuda" id="ayuda-fin">Déjalo vacío para limitar un solo día.</p></div>
+    </div>
+    <label for="motivo">Motivo para el correo</label><textarea class="motivo" id="motivo" required maxlength="500" rows="3" aria-describedby="ayuda-motivo"></textarea>
+    <p class="ayuda" id="ayuda-motivo">Escribe el texto tal como quieras que lo reciba el solicitante.</p>
+    <h2>Integrantes afectados</h2>
+    <div class="botones" id="seleccion">
+      <button type="button" data-so="todos" class="secundario">Seleccionar al GO</button>
+      <button type="button" data-so="51" class="secundario">Seleccionar al G51</button>
+      <button type="button" data-so="54" class="secundario">Seleccionar al G54</button>
+      <button type="button" data-so="57" class="secundario">Seleccionar al G57</button>
+      <button type="button" id="limpiar" class="secundario">Quitar selección</button>
+    </div>
+    <p id="contador" aria-live="polite"></p><div class="equipos" id="equipos"></div>
+    <p class="aviso" id="vista-correo" hidden></p>
+    <div class="botones"><button id="guardar" type="submit">Guardar limitación</button><button id="cancelar-edicion" class="secundario" type="button" hidden>Cancelar edición</button></div>
+    <p id="resultado" role="status" hidden></p>
+  </form>
+</section>
+<section class="panel"><h2>Limitaciones guardadas</h2><div id="lista"></div></section>
+</div>
+<dialog id="confirmacion" aria-labelledby="titulo-retirar">
+  <h2 id="titulo-retirar">Retirar limitación</h2><p>¿Quieres retirar esta limitación de AP y VA?</p>
+  <div class="botones"><button type="button" class="secundario" id="cancelar-retirada">Cancelar</button><button type="button" id="retirar">Retirar</button></div>
+</dialog>
+</main>
+<script id="datos-iniciales" type="application/json"><?!= initialData ?></script>
+<script defer src="limites.js"></script>
+</body></html>

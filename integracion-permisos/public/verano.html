@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="estilos.css">
+  <script defer src="verano.js"></script>
+</head>
+<body data-vista="<?= vista ?>">
+<main>
+  <header>
+    <p class="eyebrow">Gamo 50</p>
+    <h1 id="titulo"></h1>
+    <p><a href="<?= inicio ?>" target="_top">Volver a permisos</a></p>
+  </header>
+  <p id="estado" role="status" aria-live="polite"></p>
+  <section class="panel" id="solicitudes" hidden></section>
+  <form class="panel" id="peticion" hidden>
+    <label>Componente <select name="personId" required></select></label>
+    <label>Correo para el acuse <input name="email" type="email" required maxlength="254"></label>
+    <label>Código del acuse (solo si modificas una petición) <input name="code" maxlength="32" autocomplete="off"></label>
+    <fieldset>
+      <legend id="mes-asignado">Mes asignado</legend>
+      <div id="principal"></div>
+      <button id="anadir-tramo" type="button" class="secundario">Añadir otro tramo</button>
+    </fieldset>
+    <fieldset><legend id="otro-mes">Otro mes (opcional)</legend><div id="otro"></div></fieldset>
+    <fieldset><legend>Días adicionales por antigüedad (opcional)</legend><div id="antiguedad"></div></fieldset>
+    <button type="submit">Enviar petición</button>
+  </form>
+  <form class="panel" id="saldo" hidden>
+    <label>Código personal <input name="code" type="password" maxlength="32" autocomplete="off" required></label>
+    <label><input name="remember" type="checkbox"> Recordar código en este dispositivo</label>
+    <button type="submit">Consultar saldo</button>
+    <button type="button" class="secundario" id="olvidar">Olvidar código</button>
+    <div id="resultado-saldo"></div>
+  </form>
+</main>
+</body>
+</html>

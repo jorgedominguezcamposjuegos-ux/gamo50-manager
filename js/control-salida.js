@@ -1,6 +1,6 @@
 (function (global) {
   'use strict';
-  const codes = { PT: 'P', CSA: 'CS', OT: 'OTROS' };
+  const codes = { PT: 'P', CSA: 'CS', OT: 'OTROS', FA: 'AFG', PN: 'OTROS', PSS: 'OTROS' };
   const priority = { BJ: 0, VA: 1, AP: 2, CH: 3 };
   const categories = { Inspector: 0, Subinspector: 1, Oficial: 2, 'Policía': 3, Policia: 3 };
   const serial = text => {
@@ -31,7 +31,7 @@
       if (row) used.add(row);
       const permissions = (data.permisos || []).filter(p => p.policia_id === e.id && p.fecha_inicio <= commission.fecha_fin && p.fecha_fin >= commission.fecha_inicio);
       const types = [...new Set(permissions.map(p => p.tipo))].sort(codeOrder);
-      const reason = types.length ? (codes[types[0]] || types[0]) : ((commission.excluidos_manuales || []).includes(e.id) ? 'OTROS' : '');
+      const reason = types.length ? (codes[types[0]] || types[0]) : ((commission.excluidos_manuales || []).includes(e.id) || global.ReglasG50?.aplicaDispensa(e, commission) ? 'OTROS' : '');
       const allowed = ['CH','BJ','AP','APA','VA','AFG','INAS','P','CU','CS','LS','JU','OTROS'];
       if (reason && !allowed.includes(reason)) throw new Error(`El permiso ${reason} necesita una equivalencia para el Excel.`);
       return { ...e, row, permissions, reason };

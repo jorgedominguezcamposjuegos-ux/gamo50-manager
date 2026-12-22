@@ -204,6 +204,9 @@ function isAgentElegibleForComision(agentId, cIni, cFin, permisos, excluidos) {
   return true;
 }
 
+const reglasDisponibilidad = typeof module !== 'undefined' && module.exports
+  ? require('./reglas-g50.js') : globalThis.ReglasG50;
+
 // ================= CÁLCULO DE DISPONIBILIDAD =================
 
 /**
@@ -214,6 +217,7 @@ function isAgentElegibleForComision(agentId, cIni, cFin, permisos, excluidos) {
  * @returns {Object} - { disponibles: [], reporte: string }
  */
 function getDisponibilidad(data, fechaInicio, fechaFin) {
+  data = globalThis.PlantillaG50?.enRango(data, fechaInicio, fechaFin) || data;
   const targetStart = parseDate(fechaInicio);
   const targetEnd = parseDate(fechaFin);
   
@@ -226,62 +230,36 @@ function getDisponibilidad(data, fechaInicio, fechaFin) {
     current.setDate(current.getDate() + 1);
   }
   
-  const disponibles = [];
-  
-  for (const efectivo of data.efectivos) {
-    let disponibleRango = true;
-    
-    for (const targetDate of targetDates) {
-      let diaDisponible = true;
-      
-      // Verificar si el agente está activo en esta fecha
-      if (!isAgentActiveOnDate(efectivo.nombre, targetDate, efectivo.alta_desde)) {
-        diaDisponible = false;
-      }
-      
-      // Verificar permisos
-      if (diaDisponible) {
-        for (const p of data.permisos) {
-          if (p.policia_id === efectivo.id) {
-            const pIni = parseDate(p.fecha_inicio);
-            const pFin = parseDate(p.fecha_fin);
-            
-            if (pIni <= targetDate && targetDate <= pFin) {
-              diaDisponible = false;
-              break;
-            }
-          }
-        }
-      }
-      
-      // Verificar comisiones
-      if (diaDisponible) {
-        for (const c of data.comisiones_servicio || []) {
-          const cIni = parseDate(c.fecha_inicio);
-          const cFin = parseDate(c.fecha_fin);
-          
-          if (cIni <= targetDate && targetDate <= cFin) {
-            const excluidos = c.excluidos_manuales || [];
-            
-            if (isAgentElegibleForComision(efectivo.id, cIni, cFin, data.permisos, excluidos)) {
-              diaDisponible = false;
-              break;
-            }
-          }
-        }
-      }
-      
-      if (!diaDisponible) {
-        disponibleRango = false;
-        break;
-      }
+  const aptos = new Set(data.efectivos.map(p => p.id));
+  const avisos = [];
+  const comisiones = (data.comisiones_servicio || []).filter(c =>
+    reglasDisponibilidad.cruza(c.fecha_inicio, c.fecha_fin, fechaInicio, fechaFin)
+  ).map(c => ({ ...c, ids: new Set(getComisionEfectivos(data, c).elegibles.map(p => p.id)) }));
+  for (const date of targetDates) {
+    const fecha = [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+      .map((value, i) => String(value).padStart(i === 0 ? 4 : 2, '0')).join('-');
+    const vista = globalThis.PlantillaG50?.enFecha(data, fecha) || data;
+    const plantilla = vista.efectivos.filter(p => isAgentActiveOnDate(p.nombre, date, p.alta_desde));
+    const activos = new Set(plantilla.map(p => p.id));
+    for (const id of aptos) if (!activos.has(id)) aptos.delete(id);
+    const incidencias = new Map();
+    for (const persona of plantilla) {
+      const permisos = data.permisos.filter(p => p.policia_id === persona.id &&
+        p.fecha_inicio <= fecha && fecha <= p.fecha_fin);
+      const permiso = permisos.find(p => !['PN', 'PSS'].includes(p.tipo)) || permisos[0];
+      const comision = comisiones.find(c => c.fecha_inicio <= fecha && fecha <= c.fecha_fin && c.ids.has(persona.id));
+      if (permiso) incidencias.set(persona.id, permiso.tipo);
+      else if (comision) incidencias.set(persona.id, 'Comisión de servicio');
+      if (incidencias.has(persona.id)) aptos.delete(persona.id);
     }
-    
-    if (disponibleRango) {
-      disponibles.push(efectivo);
-    }
+    avisos.push(...reglasDisponibilidad.avisosMinimos(plantilla, incidencias, fecha));
   }
-  
+  let disponibles = data.efectivos.filter(p => aptos.has(p.id));
+  if (data.planPlantilla && fechaInicio === fechaFin) {
+    const ausentes = data.efectivos.filter(p => !aptos.has(p.id)).map(p => p.id);
+    disponibles = globalThis.PlantillaG50.conSuplencia(data, fechaInicio, ausentes).efectivos
+      .filter(p => aptos.has(p.id));
+  }
   // Calcular resumen global
   const ii = disponibles.filter(e => e.categoria === 'Inspector').length;
   const ss = disponibles.filter(e => e.categoria === 'Subinspector').length;
@@ -326,7 +304,8 @@ function getDisponibilidad(data, fechaInicio, fechaFin) {
   
   return {
     disponibles,
-    reporte: resultadoTexto
+    reporte: resultadoTexto,
+    avisos
   };
 }
 
@@ -339,6 +318,7 @@ function getDisponibilidad(data, fechaInicio, fechaFin) {
  * @returns {Object} - { elegibles: [], agregados: [], excluidos_manuales: [] }
  */
 function getComisionEfectivos(data, comision) {
+  data = globalThis.PlantillaG50?.enRango(data, comision.fecha_inicio, comision.fecha_fin) || data;
   const cIni = parseDate(comision.fecha_inicio);
   const cFin = parseDate(comision.fecha_fin);
   const excluidos = comision.excluidos_manuales || [];
@@ -352,13 +332,17 @@ function getComisionEfectivos(data, comision) {
     current.setDate(current.getDate() + 1);
   }
   
-  const elegibles = [];
+  const elegibles = [], dispensados = [];
   
   for (const e of data.efectivos) {
     // Verificar que el agente está activo en todo el rango
     const activoRango = targetDates.every(td => isAgentActiveOnDate(e.nombre, td, e.alta_desde));
     
     if (!activoRango) continue;
+    if (reglasDisponibilidad.aplicaDispensa(e, comision)) {
+      dispensados.push(e);
+      continue;
+    }
     
     if (isAgentElegibleForComision(e.id, cIni, cFin, data.permisos, excluidos)) {
       elegibles.push(e);
@@ -367,6 +351,7 @@ function getComisionEfectivos(data, comision) {
   
   return {
     elegibles,
+    dispensados,
     agregados: comision.agregados || [],
     excluidos_manuales: excluidos
   };

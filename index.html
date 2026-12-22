@@ -39,14 +39,15 @@
   </script>
 
   <!-- Validation functions -->
-  <script src="js/validation.js?v=permisos-pn-pss"></script>
-  <script src="js/permisos-compartidos.js?v=permisos-pn-pss"></script>
+  <script src="js/permisos-compartidos.js?v=reglas-2027"></script>
+  <script src="js/validation.js?v=reglas-2027"></script>
   <script src="js/jszip.min.js"></script>
-  <script src="js/control-salida.js?v=altas-20270104"></script>
+  <script src="js/control-salida.js?v=reglas-2027"></script>
 
   <script>
-    window.previsualizacionG50 = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-      && new URLSearchParams(location.search).get('vista') === 'limitar-permisos';
+    const esLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    const parametros = new URLSearchParams(location.search);
+    window.previsualizacionG50 = esLocal && parametros.get('vista') === 'limitar-permisos';
     if (window.previsualizacionG50) {
       window.firebaseInitialized = false;
     } else try {
@@ -129,7 +130,7 @@
       Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
       Alert, Dialog, DialogTitle, DialogContent, DialogActions,
       Chip, Divider, Card, CardContent, CircularProgress, IconButton,
-      Tabs, Tab, Snackbar
+      Tabs, Tab, Snackbar, Checkbox, FormControlLabel
     } = MaterialUI;
 
     const theme = createTheme({
@@ -170,7 +171,8 @@
     const TIPOS_PERMISO = [
       { valor: 'AP', etiqueta: 'AP' },
       { valor: 'VA', etiqueta: 'VA' },
-      { valor: 'AFG', etiqueta: 'AFG' },
+      { valor: 'AFG', etiqueta: 'AFG (Asunto familiar grave)' },
+      { valor: 'FA', etiqueta: 'FA (Fallecimiento)' },
       { valor: 'CH', etiqueta: 'CH' },
       { valor: 'CU', etiqueta: 'CU' },
       { valor: 'BJ', etiqueta: 'BJ' },
@@ -180,6 +182,32 @@
       { valor: 'PN', etiqueta: 'PN (Permiso de Navidad)' },
       { valor: 'PSS', etiqueta: 'PSS (Permiso de Semana Santa)' }
     ];
+
+    function CamposPermisoFamiliar({ valor, onChange, disabled }) {
+      if (!['AFG', 'FA'].includes(valor.tipo)) return null;
+      const fallecimiento = valor.tipo === 'FA';
+      const actualizar = field => event => onChange({ ...valor, [field]: event.target.value });
+      let previstos = ({ cercano: 5, segundo: 4 })[valor.familiar_vinculo];
+      if (fallecimiento) previstos = valor.familiar_vinculo === 'cercano' ? 10 :
+        valor.familiar_vinculo === 'segundo' ? ({ misma: 3, distinta: 5 })[valor.familiar_localidad] : undefined;
+      return <Box sx={{ my: 2, display: 'grid', gap: 1.5 }}>
+        <TextField select size="small" label="Relación con el componente" value={valor.familiar_vinculo || ''}
+          onChange={actualizar('familiar_vinculo')} disabled={disabled}>
+          <MenuItem value="cercano">{fallecimiento ? 'Cónyuge, pareja de hecho o primer grado de consanguinidad' : 'Cónyuge, pareja de hecho, primer grado o conviviente que requiere cuidados'}</MenuItem>
+          <MenuItem value="segundo">{fallecimiento ? 'Primer grado de afinidad o segundo grado' : 'Segundo grado'}</MenuItem>
+        </TextField>
+        {fallecimiento && valor.familiar_vinculo === 'segundo' && (
+          <TextField select size="small" label="Localidad" value={valor.familiar_localidad || ''}
+            onChange={actualizar('familiar_localidad')} disabled={disabled}>
+            <MenuItem value="misma">Misma localidad</MenuItem>
+            <MenuItem value="distinta">Distinta localidad</MenuItem>
+          </TextField>
+        )}
+        {fallecimiento && <TextField size="small" label="Fecha de fallecimiento" type="date" InputLabelProps={{ shrink: true }}
+          value={valor.familiar_fecha || ''} onChange={actualizar('familiar_fecha')} disabled={disabled} />}
+        {Boolean(previstos) && <Typography variant="caption">Corresponden {previstos} días hábiles. Confirma los días libres adicionales manualmente.</Typography>}
+      </Box>;
+    }
 
     function CamposEjercicioPermiso({ valor, onChange, disabled }) {
       if (!['AP', 'VA'].includes(valor.tipo)) return null;
@@ -538,7 +566,9 @@
       const [controlSalidaBusy, setControlSalidaBusy] = React.useState(false);
       const [controlSalidaDetalles, setControlSalidaDetalles] = React.useState({motivo:'',hotel:'',localidadHotel:'',horaInicio:'',horaFin:''});
 
-      const [newComision, setNewComision] = React.useState({ localidad: '', fecha_inicio: '', fecha_fin: '' });
+      const [newComision, setNewComision] = React.useState({ localidad: '', fecha_inicio: '', fecha_fin: '', con_alojamiento: false });
+      const [dispensa, setDispensa] = React.useState(null);
+      const [guardandoDispensa, setGuardandoDispensa] = React.useState(false);
       const [newAgregado, setNewAgregado] = React.useState({ nombre: '', categoria: 'Policía', origen: '', equipo: '' });
       const [editingAgregadoId, setEditingAgregadoId] = React.useState('');
       const [observaciones, setObservaciones] = React.useState('');
@@ -554,7 +584,6 @@
       const [calendarFormData, setCalendarFormData] = React.useState({ id: '', policia_id: '', tipo: 'VA', fecha_inicio: '', fecha_fin: '' });
 
       // Estado para Resumen Bloque
-      const [selectedBloque, setSelectedBloque] = React.useState(325);
       const [anotacionesBloque, setAnotacionesBloque] = React.useState({});
       const [dialogPermisoBloque, setDialogPermisoBloque] = React.useState(false);
       const [bloqueFormData, setBloqueFormData] = React.useState({ id: '', policia_id: '', tipo: 'VA', fecha_inicio: '', fecha_fin: '' });
@@ -598,6 +627,7 @@
       };
 
       const bloques = generarBloques();
+      const [selectedBloque, setSelectedBloque] = React.useState(325);
       const bloqueSeleccionado = bloques.find(b => b.numero === selectedBloque) || bloques[0];
 
       // Obtener días del bloque
@@ -641,6 +671,7 @@
         if (!empleado) return 'El integrante ya no figura en el listado de Gamo 50.';
         if (!comision) return 'No se ha encontrado la comisión seleccionada.';
 
+        if (window.ReglasG50.aplicaDispensa(empleado, comision)) return 'En base por dispensa de alojamiento.';
         const inicioComision = fechaClave(comision.fecha_inicio);
         const finComision = fechaClave(comision.fecha_fin);
         const permisoSolapado = data.permisos.find(permiso => {
@@ -682,7 +713,7 @@
         if (permiso) return { ...permiso, esPermiso: true };
 
         // Verificar si está activo
-        if (!isAgentActiveOnDate(empleado.nombre, new Date(`${fechaDia}T00:00:00`))) {
+        if (!isAgentActiveOnDate(empleado.nombre, new Date(`${fechaDia}T00:00:00`), empleado.alta_desde)) {
           return { tipo: 'BAJA', esBaja: true };
         }
 
@@ -690,7 +721,8 @@
         const comision = data.comisiones_servicio.find(c => {
           const inicio = fechaClave(c.fecha_inicio);
           const fin = fechaClave(c.fecha_fin);
-          return fechaDia >= inicio && fechaDia <= fin && !c.excluidos_manuales?.includes(empleado.id);
+          return fechaDia >= inicio && fechaDia <= fin && !c.excluidos_manuales?.includes(empleado.id)
+            && !window.ReglasG50.aplicaDispensa(empleado, c);
         });
         if (comision) {
           const inicioComision = fechaClave(comision.fecha_inicio);
@@ -725,6 +757,7 @@
           case 'AP': return '#3b82f6';
           case 'VA': return '#f97316';
           case 'AFG': return '#a855f7';
+          case 'FA': return '#7c3aed';
           case 'PT': return '#22c55e';
           case 'CS': return '#eab308';
           case 'CSA': return '#06b6d4';
@@ -925,11 +958,7 @@
             }
             
             console.log('✅ Datos cargados del archivo local:', { efectivos: localData.efectivos.length, permisos: permisos.length, comisiones: localData.comisiones_servicio?.length || 0 });
-            setData({ 
-              efectivos: localData.efectivos, 
-              permisos: permisos, 
-              comisiones_servicio: localData.comisiones_servicio || [] 
-            });
+            setData({ efectivos: localData.efectivos, permisos, comisiones_servicio: localData.comisiones_servicio || [] });
             setComisiones(localData.comisiones_servicio || []);
             
             if (!window.previsualizacionG50) setSnackbar({ open: true, message: 'Datos cargados del archivo local (Firebase no disponible)', severity: 'warning' });
@@ -1054,6 +1083,7 @@
             localidad: newComision.localidad,
             fecha_inicio: newComision.fecha_inicio,
             fecha_fin: newComision.fecha_fin,
+            con_alojamiento: newComision.con_alojamiento,
             agregados: [],
             excluidos_manuales: [],
             observaciones: '',
@@ -1066,11 +1096,38 @@
           setSnackbar({ open: true, message: 'Comisión creada', severity: 'success' });
           fetchData();
           setSelectedComisionId(docRef.id);
-          setNewComision({ localidad: '', fecha_inicio: '', fecha_fin: '' });
+          setNewComision({ localidad: '', fecha_inicio: '', fecha_fin: '', con_alojamiento: false });
         } catch (error) {
           console.error('Error creando comisión:', error);
           setSnackbar({ open: true, message: 'Error creando comisión', severity: 'error' });
         }
+      };
+
+      const guardarDispensa = async (retirar = false) => {
+        if (!dispensa || guardandoDispensa) return;
+        if (!retirar && (!dispensa.inicio || !dispensa.fin || dispensa.inicio > dispensa.fin)) {
+          setSnackbar({ open: true, message: 'Comprueba las fechas de la dispensa.', severity: 'warning' });
+          return;
+        }
+        setGuardandoDispensa(true);
+        try {
+          const db = window.firebaseDB;
+          const ref = db.collection('efectivos').doc(dispensa.id);
+          const control = db.doc(window.PermisosCoordinacion.CONTROL);
+          const { FieldValue } = firebase.firestore;
+          await db.runTransaction(async tx => {
+            const [agente, version] = await Promise.all([tx.get(ref), tx.get(control)]);
+            if (!agente.exists) throw new Error('El integrante ya no está en la plantilla.');
+            const actual = agente.data().dispensa_alojamiento || null;
+            if (JSON.stringify(actual) !== JSON.stringify(dispensa.anterior)) throw new Error('La dispensa ha cambiado. Abre otra vez la ficha.');
+            tx.update(ref, { dispensa_alojamiento: retirar ? FieldValue.delete() : { inicio: dispensa.inicio, fin: dispensa.fin } });
+            tx.update(control, { version: window.PermisosCoordinacion.version(version.data()) + 1, actualizado: FieldValue.serverTimestamp() });
+          });
+          setDispensa(null);
+          setSnackbar({ open: true, message: retirar ? 'Dispensa retirada' : 'Dispensa guardada', severity: 'success' });
+        } catch (error) {
+          setSnackbar({ open: true, message: error.message, severity: 'error' });
+        } finally { setGuardandoDispensa(false); }
       };
 
       const handleDeleteComision = async (comisionId) => {
@@ -1572,20 +1629,6 @@
           ? obtenerEstadoEmpleado(empleadoConsulta, dStr)
           : null;
 
-        const getBgColor = (tipo) => {
-          switch(tipo) {
-            case 'AP': return '#3b82f6';
-            case 'PT': return '#22c55e';
-            case 'AFG': return '#a855f7';
-            case 'CS': return '#eab308';
-            case 'CSA': return '#06b6d4';
-          case 'PN': return '#0f766e';
-          case 'PSS': return '#be185d';
-            case 'VA': return '#f97316';
-            default: return '#ef4444';
-          }
-        };
-
         return (
           <Box>
             <Grid container spacing={1}>
@@ -1608,7 +1651,7 @@
                         borderRadius: 1, 
                         p: 1,
                         cursor: st?.tipo === 'CS' ? 'default' : 'pointer',
-                        backgroundColor: st ? getBgColor(st.tipo) : '#fff',
+                        backgroundColor: st ? obtenerColorEstado(st) : '#fff',
                         color: st ? '#fff' : 'inherit',
                         '&:hover': { opacity: st?.tipo === 'CS' ? 1 : 0.8 }
                       }}
@@ -1681,6 +1724,7 @@
                       <TextField fullWidth margin="normal" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={formData.fecha_inicio} onChange={(e) => setFormData({...formData, fecha_inicio: e.target.value})} required />
                       <TextField fullWidth margin="normal" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={formData.fecha_fin} onChange={(e) => setFormData({...formData, fecha_fin: e.target.value})} required />
                       <CamposEjercicioPermiso valor={formData} onChange={setFormData} disabled={guardandoPermiso} />
+                  <CamposPermisoFamiliar valor={formData} onChange={setFormData} disabled={guardandoPermiso} />
                       <Button type="submit" variant="contained" fullWidth sx={{ mt: 3, py: 1.5 }} disabled={guardandoPermiso} disableElevation>{guardandoPermiso ? 'Guardando…' : 'Registrar Permiso'}</Button>
                     </form>
                   </Paper>
@@ -1706,6 +1750,21 @@
                             <Typography variant="body1" component="pre" sx={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', mt: 1 }}>{disponibilidad.reporte}</Typography>
                           </CardContent>
                         </Card>
+                        {disponibilidad.avisos.length > 0 && (
+                          <Alert severity="warning" sx={{ mb: 3 }}>
+                            <Typography fontWeight="600">Disponibilidad por debajo del mínimo</Typography>
+                            {disponibilidad.avisos.map(aviso => (
+                              <details key={aviso.fecha + aviso.nombre}>
+                                <summary>{formatearFecha(aviso.fecha)} · {aviso.nombre} · {aviso.disponibles} de {aviso.plantilla} disponibles · mínimo {aviso.minimo} · faltan {aviso.faltan}</summary>
+                                {aviso.ausentes.length ? (
+                                  <ul>{aviso.ausentes.map(({ id, nombre, motivo }) => (
+                                    <li key={id}>{nombre} · {({ BJ: 'Baja', AFG: 'Asunto familiar grave', AP: 'Asuntos particulares', VA: 'Vacaciones', FA: 'Fallecimiento' })[motivo] || motivo}</li>
+                                  ))}</ul>
+                                ) : <Typography variant="body2">La plantilla disponible ya está por debajo del mínimo.</Typography>}
+                              </details>
+                            ))}
+                          </Alert>
+                        )}
                         <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
                           <Typography variant="subtitle1" fontWeight="600">Lista de Disponibles en Base ({disponiblesFiltrados.length})</Typography>
                           <FormControl size="small" sx={{ minWidth: 150 }}>
@@ -1825,6 +1884,22 @@
                 <Grid container spacing={4}>
                   <Grid item xs={12} md={4}>
                     <Paper className="glass-card" sx={{ p: 3, mb: 3 }}>
+                      <FormControlLabel label="Comisión con alojamiento" control={<Checkbox
+                        checked={selectedComObj.con_alojamiento === true}
+                        onChange={async event => {
+                          try {
+                            await window.firebaseDB.collection('comisiones').doc(selectedComObj.id).update({ con_alojamiento: event.target.checked });
+                            await fetchData();
+                          } catch (error) {
+                            setSnackbar({ open: true, message: error.message, severity: 'error' });
+                          }
+                        }} />} />
+                      {efectivosComision.dispensados.length > 0 && (
+                        <Alert severity="info" sx={{ mb: 2 }}>
+                          <Typography fontWeight="600">En base por dispensa</Typography>
+                          {efectivosComision.dispensados.map(p => <div key={p.id}>{p.nombre}</div>)}
+                        </Alert>
+                      )}
                       <Typography variant="h6" mb={2} fontWeight="600">Resumen Efectivos de la Comisión</Typography>
                       <Box display="flex" justifyContent="space-between" mb={1}><Typography>Total Elegibles Gamo 50:</Typography><Typography fontWeight="600">{efectivosComision.elegibles.length}</Typography></Box>
                       <Box display="flex" justifyContent="space-between" mb={1}><Typography>Total Agregados Temporales:</Typography><Typography fontWeight="600">{efectivosComision.agregados.length}</Typography></Box>
@@ -2053,7 +2128,7 @@
                       <Chip size="small" label="PT" sx={{bgcolor: '#22c55e', color: 'white'}} />
                       <Chip size="small" label="Comisión" sx={{bgcolor: '#eab308', color: 'white'}} />
                       <Chip size="small" label="CSA" sx={{bgcolor: '#06b6d4', color: 'white'}} />
-                      <Chip size="small" label="PN" sx={{bgcolor: '#0f766e', color: 'white'}} />
+                      <Chip size="small" label="PN" sx={{bgcolor: obtenerColorEstado({ tipo: 'PN' }), color: 'white'}} />
                       <Chip size="small" label="PSS" sx={{bgcolor: obtenerColorEstado({ tipo: 'PSS' }), color: 'white'}} />
                     </Box>
                   </Box>
@@ -2081,6 +2156,8 @@
             </TabPanel>
 
             <TabPanel value={tabValue} index={4}>
+              <Box mb={2}><Button component="a" variant="outlined" target="_blank" rel="noopener"
+                href="https://script.google.com/macros/s/AKfycby8t46syJX9NXCs_FU2StHrHagazHLv4OQxNdMEhmVVFlp-aFyP8CANqx5DOvSfR9DG/exec?gestion=1&amp;verano=1">Gestionar vacaciones de verano</Button></Box>
               <LimitarPermisos efectivos={[...data.efectivos].sort(compararOrdenOperativo)}
                 etiquetaGamo={etiquetaGamo} formatearFecha={formatearFecha} />
             </TabPanel>
@@ -2181,6 +2258,7 @@
                                       <TableCell sx={{ fontWeight: 'bold' }}>Nombre</TableCell>
                                       <TableCell sx={{ fontWeight: 'bold' }}>Categoría</TableCell>
                                       <TableCell sx={{ fontWeight: 'bold' }}>Gamo</TableCell>
+                                      <TableCell>Dispensa con alojamiento</TableCell>
                                     </TableRow>
                                   </TableHead>
                                   <TableBody>
@@ -2192,6 +2270,17 @@
                                         </TableCell>
                                         <TableCell>{agente.categoria}</TableCell>
                                         <TableCell>{etiquetaGamo(agente.equipo)}</TableCell>
+                                        <TableCell>
+                                          <Button size="small" disabled={!window.firebaseInitialized}
+                                            onClick={() => setDispensa({ id: agente.id, nombre: agente.nombre,
+                                              inicio: agente.dispensa_alojamiento?.inicio || '', fin: agente.dispensa_alojamiento?.fin || '',
+                                              anterior: agente.dispensa_alojamiento || null })}>
+                                            {agente.dispensa_alojamiento ? 'Editar dispensa' : 'Añadir dispensa'}
+                                          </Button>
+                                          {agente.dispensa_alojamiento && <Typography variant="caption" display="block">
+                                            {formatearFecha(agente.dispensa_alojamiento.inicio)} al {formatearFecha(agente.dispensa_alojamiento.fin)}
+                                          </Typography>}
+                                        </TableCell>
                                       </TableRow>
                                     ))}
                                   </TableBody>
@@ -2220,6 +2309,7 @@
                   <TextField fullWidth margin="dense" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={calendarFormData.fecha_inicio} onChange={(e) => setCalendarFormData({...calendarFormData, fecha_inicio: e.target.value})} required sx={{ mt: 2 }}/>
                   <TextField fullWidth margin="dense" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={calendarFormData.fecha_fin} onChange={(e) => setCalendarFormData({...calendarFormData, fecha_fin: e.target.value})} required sx={{ mt: 2 }}/>
                   <CamposEjercicioPermiso valor={calendarFormData} onChange={setCalendarFormData} disabled={guardandoPermiso} />
+                  <CamposPermisoFamiliar valor={calendarFormData} onChange={setCalendarFormData} disabled={guardandoPermiso} />
                 </DialogContent>
                 <DialogActions>
                   {calendarFormData.id && <Button color="error" onClick={handleDeletePermisoCalendar} disabled={guardandoPermiso}>Eliminar</Button>}
@@ -2243,6 +2333,7 @@
                   <TextField fullWidth margin="dense" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={bloqueFormData.fecha_inicio} onChange={(e) => setBloqueFormData({...bloqueFormData, fecha_inicio: e.target.value})} required sx={{ mt: 2 }}/>
                   <TextField fullWidth margin="dense" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={bloqueFormData.fecha_fin} onChange={(e) => setBloqueFormData({...bloqueFormData, fecha_fin: e.target.value})} required sx={{ mt: 2 }}/>
                   <CamposEjercicioPermiso valor={bloqueFormData} onChange={setBloqueFormData} disabled={guardandoPermiso} />
+                  <CamposPermisoFamiliar valor={bloqueFormData} onChange={setBloqueFormData} disabled={guardandoPermiso} />
                 </DialogContent>
                 <DialogActions>
                   <Button onClick={() => setDialogPermisoBloque(false)}>Cancelar</Button>
@@ -2282,6 +2373,23 @@
               </DialogActions>
             </Dialog>
 
+            <Dialog open={Boolean(dispensa)} onClose={() => !guardandoDispensa && setDispensa(null)}>
+              {dispensa && <form onSubmit={event => { event.preventDefault(); guardarDispensa(); }}>
+                <DialogTitle>Dispensa con alojamiento · {dispensa.nombre}</DialogTitle>
+                <DialogContent>
+                  <Typography variant="body2" sx={{ mb: 2 }}>Se aplica a las comisiones con alojamiento de dos o más pernoctas.</Typography>
+                  <TextField fullWidth margin="dense" label="Desde" type="date" InputLabelProps={{ shrink: true }}
+                    value={dispensa.inicio} onChange={event => setDispensa({ ...dispensa, inicio: event.target.value })} required />
+                  <TextField fullWidth margin="dense" label="Hasta" type="date" InputLabelProps={{ shrink: true }}
+                    value={dispensa.fin} onChange={event => setDispensa({ ...dispensa, fin: event.target.value })} required />
+                </DialogContent>
+                <DialogActions>
+                  {dispensa.anterior && <Button color="error" disabled={guardandoDispensa} onClick={() => guardarDispensa(true)}>Retirar</Button>}
+                  <Button disabled={guardandoDispensa} onClick={() => setDispensa(null)}>Cancelar</Button>
+                  <Button type="submit" variant="contained" disabled={guardandoDispensa}>Guardar</Button>
+                </DialogActions>
+              </form>}
+            </Dialog>
             <Dialog open={dialogNuevaComision} onClose={() => setDialogNuevaComision(false)}>
               <form onSubmit={handleCrearComision}>
                 <DialogTitle>Nueva Comisión de Servicio</DialogTitle>
@@ -2289,6 +2397,8 @@
                   <TextField fullWidth margin="dense" label="Localidad (Ej: Melilla)" value={newComision.localidad} onChange={(e) => setNewComision({...newComision, localidad: e.target.value})} required />
                   <TextField fullWidth margin="dense" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={newComision.fecha_inicio} onChange={(e) => setNewComision({...newComision, fecha_inicio: e.target.value})} required sx={{ mt: 2 }}/>
                   <TextField fullWidth margin="dense" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={newComision.fecha_fin} onChange={(e) => setNewComision({...newComision, fecha_fin: e.target.value})} required sx={{ mt: 2 }}/>
+                  <FormControlLabel label="Comisión con alojamiento" control={<Checkbox checked={newComision.con_alojamiento}
+                    onChange={event => setNewComision({ ...newComision, con_alojamiento: event.target.checked })} />} />
                 </DialogContent>
                 <DialogActions>
                   <Button onClick={() => setDialogNuevaComision(false)}>Cancelar</Button>

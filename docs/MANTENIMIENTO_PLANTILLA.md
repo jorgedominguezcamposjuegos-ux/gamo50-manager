@@ -154,3 +154,5 @@ autorizó su publicación con «Deja la app lista para usar en la web».
 Comprobar el estado Git y la versión servida por Hosting antes de la siguiente
 operación. Esa autorización corresponde a esta entrega y no implica permiso
 para publicar automáticamente futuros cambios del grupo.
+
+Para cada alta, solicitar la antigüedad reconocida o la asignación confirmada de AP y VA del ejercicio antes de habilitar su consulta de saldo. No deducir días de la categoría, el equipo ni la fecha de incorporación al Gamo 50.
