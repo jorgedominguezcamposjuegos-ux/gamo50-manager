@@ -35,3 +35,11 @@ test('Las modificaciones posteriores a un cierre no cambian el servicio que se p
   assert.equal(m.vistaDia(preparar([]),fecha,dias[fecha]).resultados[0].estado,'Trabaja');
   assert.equal(m.serviciosParciales(preparar([]),dias).get('a'),1);
 });
+test('Una comisión iniciada a mitad del bloque se computa incluso sin borrador el primer lunes',()=>{
+  const viernes='2027-01-15';
+  const datos=preparar([],{fecha_inicio:viernes,fecha_fin:viernes});
+  const dias={[viernes]:m.bloqueVacio()[viernes]};
+  dias[viernes].turnos.push({...m.nuevoTurno('t','M','GO'),comision:true});
+  dias[viernes]=m.cerrarDia(datos,viernes,dias,undefined,{t:{inicio:'07:30',fin:'14:30'}});
+  assert.equal(m.generadasComision(datos,dias).get('a'),0.5);
+});

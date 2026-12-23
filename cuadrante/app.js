@@ -48,7 +48,8 @@ function abrirBloque(n, i = 0) {
   fecha = diasVisibles[0];
   Object.assign(semana, motor.recuperarBloque(semana));
   for (const f of motor.fechas) motor.vistaDia(datos, f, semana[f]).filas.forEach(motor.adaptarCompensaciones);
-  const anteriores = numeros.filter(x=>x<n && semana[window.BloquesG50.bloque(x).inicio])
+  // En otro dispositivo solo se reciben los días grabados, que pueden empezar a mitad del bloque.
+  const anteriores = numeros.filter(x=>x<n)
     .map(x=>motor.paraBloque(x).generadasComision(datos,semana));
   for (const p of datos.plantilla) {
     objetivos.set(p.id, motor.objetivo(datos,p));
