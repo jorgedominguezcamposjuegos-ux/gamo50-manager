@@ -19,9 +19,13 @@
     return fechas;
   }
 
+  function habilesFamilia(inicio, fin, calendario) {
+    return diasHabiles(inicio, fin, calendario).filter(iso => !['12-24', '12-31'].includes(iso.slice(5)));
+  }
+
   function avisoFamiliar(form, calendario) {
     if (!['AFG', 'FA'].includes(form.tipo)) return '';
-    const habiles = diasHabiles(form.fecha_inicio, form.fecha_fin, calendario);
+    const habiles = habilesFamilia(form.fecha_inicio, form.fecha_fin, calendario);
     let dias;
     if (form.tipo === 'AFG') dias = ({ cercano: 5, segundo: 4 })[form.familiar_vinculo];
     else if (form.familiar_vinculo === 'cercano') dias = 10;
@@ -76,7 +80,7 @@
     });
   }
 
-  const api = { clave, cruza, diasEntre, diasHabiles, avisoFamiliar, aplicaDispensa, comisionPorMinuta, avisosMinimos };
+  const api = { clave, cruza, diasEntre, diasHabiles, habilesFamilia, avisoFamiliar, aplicaDispensa, comisionPorMinuta, avisosMinimos };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ReglasG50 = api;
 })(typeof globalThis === 'undefined' ? this : globalThis);

@@ -185,7 +185,7 @@ function tablaPersonas(resultados, cerrado) {
     const realizados = servicios.get(p.id) || 0;
     const enComision = comision.get(p.id) || 0;
     return `<tr>${celdaNombre(p)}
-      <td class="estado-persona ${estado.toLowerCase() === 'ch' || estado === 'Libre' || estado === 'Trabaja' ? estado.toLowerCase() : ''}">${escape(estado === 'VA' && incidencia?.suelta ? 'VA suelta' : rotuloEstado[estado] || estado)}</td>
+      <td class="estado-persona ${estado.toLowerCase() === 'ch' || estado === 'Libre' || estado === 'Trabaja' ? estado.toLowerCase() : ''}">${escape(estado === 'VA' && incidencia?.suelta ? 'VA suelta' : rotuloEstado[estado] || estado)}${incidencia?.familiar_g50?.estado === 'pendiente' ? '<small class="saldo-pendiente">Pendiente de validación</small>' : ''}</td>
       <td>${ch.saldo === null ? '<span class="saldo-pendiente">Pendiente</span>' : num.format(ch.saldo)}</td>
       <td class="servicios-bloque" title="${meta.dias} días computables de 28">${meta.comision
         ? `Base <strong>${num.format(realizados - enComision)}/${num.format(meta.base)}</strong> · Comisión <strong>${num.format(enComision)}/${num.format(meta.comision)}</strong>`

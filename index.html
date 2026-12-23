@@ -40,7 +40,7 @@
   </script>
 
   <!-- Validation functions -->
-  <script src="js/permisos-compartidos.js?v=reglas-2027"></script>
+  <script src="js/permisos-compartidos.js?v=familia-2027-1"></script>
   <script src="js/bloques-g50.js"></script>
   <script src="js/validation.js?v=reglas-2027"></script>
   <script src="js/jszip.min.js"></script>
@@ -185,7 +185,119 @@
       { valor: 'PSS', etiqueta: 'PSS (Permiso de Semana Santa)' }
     ];
 
+    const pendientesFamilia = p => p?.familiar_g50?.estado === 'pendiente';
+    function estadoFamilia(p) {
+      const dato = p?.familiar_g50;
+      if (!dato) return '';
+      return (pendientesFamilia(p) ? 'Pendiente de validación' : 'Validado') +
+        (dato.total > 1 ? ' · Tramo ' + dato.orden + '/' + dato.total : '');
+    }
+    function actualizarPermiso(valor, cambios) {
+      if ('tipo' in cambios || 'policia_id' in cambios) return { ...valor, ...cambios, ficha: {}, otrosTramos: [] };
+      return { ...valor, ...cambios, ficha: { ...valor.ficha, jornada: false } };
+    }
     function CamposPermisoFamiliar({ valor, onChange, disabled }) {
+      const motor = window.FamiliaresG50;
+      if (!motor.familiar(valor.tipo)) return null;
+      if (valor.id && !valor.familiar_g50) return <>
+        <Alert severity="info" sx={{mt:1}}>Permiso anterior al sistema de validación. Se conserva su formato original.</Alert>
+        <CamposFamiliaAnterior valor={valor} onChange={onChange} disabled={disabled} /></>;
+      const f = valor.ficha || {}, duelo = valor.tipo === 'FA', discontinuo = duelo && f.fraccion === 'si';
+      const r = motor.evaluar(valor), otros = valor.otrosTramos || [];
+      const cambiar = patch => onChange(actualizarPermiso(valor,patch));
+      const dato = (campo,valorNuevo) => {
+        let anterior = { ...f, jornada:false };
+        if (campo === 'motivo') anterior = {parentesco:f.parentesco, hecho:f.hecho};
+        if (campo === 'parentesco') Object.assign(anterior,{convive:false,cuidado:false,justificante:false});
+        if (campo === 'accidente') anterior.excepcion = false;
+        if (campo === 'localidad') anterior.distancia = '';
+        if (campo === 'situacion') Object.assign(anterior,{reposo:'',alta:''});
+        if (campo === 'fraccion') anterior.servicio = false;
+        if (campo === 'hecho' || campo === 'ingreso') Object.assign(anterior,{justificante:false,demora:false,acreditaIngreso:false});
+        onChange({...valor,ficha:{...anterior,[campo]:valorNuevo}});
+      };
+      const elegir = (campo,label,opciones) => <TextField select size="small" fullWidth disabled={disabled}
+        label={label} value={f[campo] || ''} onChange={e=>dato(campo,e.target.value)}>
+        <MenuItem value="">Pendiente de comprobar</MenuItem>
+        {Object.entries(opciones).map(([v,nombre])=><MenuItem key={v} value={v}>{nombre}</MenuItem>)}
+      </TextField>;
+      const marcar = (campo,label) => <FormControlLabel sx={{m:0,alignItems:'flex-start','& .MuiTypography-root':{fontSize:14,pt:0.65}}}
+        control={<Checkbox size="small" checked={!!f[campo]} disabled={disabled} onChange={e=>dato(campo,e.target.checked)}/>} label={label}/>;
+      const fecha = (campo,label) => <TextField fullWidth size="small" type="date" InputLabelProps={{shrink:true}} label={label}
+        disabled={disabled} value={f[campo] || ''} onChange={e=>dato(campo,e.target.value)}/>;
+      const opciones = {si:'Sí',no:'No'};
+      const lista = dias => dias.map(motor.corta).join(' · ');
+      const aplicar = () => cambiar({fecha_inicio:r.propuesta[0],fecha_fin:r.propuesta[r.propuesta.length-1]});
+      return <Box sx={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:1.6,my:2}}>
+        <Divider/>
+        <Typography variant="subtitle1" fontWeight={700}>{duelo ? 'Fallecimiento · FA' : 'Asunto familiar grave · AFG'}</Typography>
+        {valor.familiar_g50 && <Alert severity={pendientesFamilia(valor)?'warning':'success'}>
+          Guardado como {estadoFamilia(valor)}. Para cambiar el permiso, vuelve a comprobar la ficha.
+        </Alert>}
+        <Typography variant="caption" color="text.secondary">La comprobación es privada. Solo se guardan las fechas, el tipo de permiso y su estado por componente. No introduzcas diagnósticos.</Typography>
+        {!duelo && elegir('motivo','Motivo',{hospital:'Hospitalización',enfermedad:'Enfermedad grave',accidente:'Accidente grave',intervencion:'Intervención sin hospitalización'})}
+        {elegir('parentesco','Parentesco o relación',{conyuge:'Cónyuge o pareja de hecho',cons1:'Padre, madre, hijo o hija',afin1:'Primer grado por afinidad',grado2:'Segundo grado',...(!duelo?{conviviente:'Conviviente con necesidad de cuidados'}:{}),otro:'Otra relación'})}
+        {fecha('hecho',duelo?'Fecha del fallecimiento':'Fecha del hecho causante')}
+        {duelo ? <>
+          <TextField size="small" label="Localidad del hecho o sepelio" autoComplete="off" value={f.localidad || ''} disabled={disabled} onChange={e=>dato('localidad',e.target.value)}
+            helperText="Trabajo y referencia en Granada. Comprueba qué lugar corresponde según la instrucción." />
+          {elegir('distancia','Respecto a Granada',{misma:'Misma localidad',distinta:'Distinta localidad'})}
+          {elegir('fraccion','¿Disfrute discontinuo?',opciones)}
+          {discontinuo && <>
+            <Typography variant="body2">Las fechas de arriba corresponden al primer tramo. Añade los demás en orden. Para un solo día, repite la fecha.</Typography>
+            {otros.map((t,i)=><Box key={i} sx={{p:1.5,bgcolor:'#f1f5f9',borderRadius:1,display:'grid',gap:1.5}}>
+              <Typography fontWeight={600}>Tramo {i+2}</Typography>
+              {['inicio','fin'].map(k=><TextField key={k} type="date" size="small" required InputLabelProps={{shrink:true}}
+                label={(k==='inicio'?'Inicio':'Fin')+' del tramo '+(i+2)} value={t[k]} disabled={disabled}
+                onChange={e=>cambiar({otrosTramos:otros.map((v,j)=>j===i?{...v,[k]:e.target.value}:v)})}/>)}
+              <Button type="button" color="error" disabled={disabled} onClick={()=>cambiar({otrosTramos:otros.filter((_,j)=>i!==j)})}>Quitar tramo</Button>
+            </Box>)}
+            <Button type="button" variant="outlined" disabled={disabled || otros.length>=9} onClick={()=>cambiar({otrosTramos:[...otros,{inicio:'',fin:''}]})}>Añadir tramo</Button>
+            {marcar('servicio','El servicio permite el disfrute discontinuo.')}
+          </>}
+        </> : <>
+          {f.parentesco==='conviviente' && <>{marcar('convive','Convivencia efectiva acreditada.')}{marcar('cuidado','Necesidad de cuidado efectivo acreditada.')}</>}
+          {f.motivo==='hospital' && <>
+            {fecha('ingreso','Fecha de ingreso')}
+            {marcar('acreditaIngreso','He comprobado el justificante de ingreso.')}
+            {f.ingreso && valor.fecha_inicio>f.ingreso && marcar('demora','El ingreso continuaba y se permite el inicio posterior.')}
+            {elegir('situacion','Situación del ingreso',{continua:'Continúa',alta:'Alta hospitalaria'})}
+            {f.situacion==='alta' && f.reposo!=='si' && fecha('alta','Fecha de alta')}
+          </>}
+          {(f.motivo==='intervencion' || f.motivo==='hospital' && f.situacion==='alta') && elegir('reposo','Reposo domiciliario prescrito',opciones)}
+          {f.motivo==='enfermedad' && <>
+            {marcar('gravedad','Gravedad y persistencia acreditadas.')}
+            {elegir('recaida','¿Recaída o reingreso?',opciones)}
+            {f.recaida==='si' && marcar('nuevo','Se ha comprobado que es un nuevo hecho causante.')}
+          </>}
+          {f.motivo==='accidente' && <>
+            {elegir('accidente','Relación con el accidente',{inmediato:'Inicio inmediato o primer día hábil',ingreso:'Evolución a ingreso',posterior:'Inicio posterior'})}
+            {(f.accidente==='posterior' || r.faltan.some(x=>x.startsWith('Revisa el inicio posterior')) || f.excepcion) && marcar('excepcion','Inicio posterior justificado según la instrucción.')}
+          </>}
+        </>}
+        {marcar('justificante','He comprobado la acreditación del hecho y del vínculo.')}
+        <Box sx={{p:1.5,bgcolor:'#eff6ff',borderRadius:1,color:'#19365b'}}>
+          <Typography variant="body2" fontWeight={700}>{r.dias ? r.dias+' días hábiles previstos' : 'Duración pendiente de determinar'}</Typography>
+          {r.propuesta.length>0 && <>
+            <Typography variant="body2" mt={1}>Propuesta · {lista(r.propuesta)}</Typography>
+            <Button type="button" sx={{mt:1}} size="small" variant="outlined" disabled={disabled} onClick={aplicar}>Usar fechas propuestas</Button>
+          </>}
+          <Typography variant="body2" mt={1}>Seleccionados · {r.calendarioCompleto ? r.habiles.length+' hábiles' : 'Calendario incompleto'}</Typography>
+          {r.calendarioCompleto && <Typography variant="caption">{lista(r.habiles)}</Typography>}
+          <Typography display="block" variant="caption" mt={1}>Se excluyen sábados, domingos, festivos de Granada y el 24 y 31 de diciembre. La ausencia abarca cada tramo completo, incluidos sus días libres. Los huecos quedan fuera.</Typography>
+        </Box>
+        {r.avisos.map(a=><Typography key={a} variant="caption">{a}</Typography>)}
+        {marcar('jornada','He revisado los días hábiles, los libres adicionales y la jornada individual en el cuadrante.')}
+        {valor.familiar_g50 && <Typography variant="caption" fontWeight={600}>Resultado si vuelves a guardar</Typography>}
+        <Alert role="status" severity={r.bloqueos.length?'error':r.faltan.length?'warning':'success'}>
+          <strong>{{pendiente:'PENDIENTE DE VALIDACIÓN',validado:'VALIDADO',bloqueado:'REVISAR ANTES DE GUARDAR'}[r.estado]}</strong>
+          {r.bloqueos.concat(r.faltan).map(t=><div key={t}>• {t}</div>)}
+          {!r.bloqueos.length && <div>Desde el guardado figurará como no disponible en las fechas indicadas.</div>}
+        </Alert>
+      </Box>;
+    }
+
+    function CamposFamiliaAnterior({ valor, onChange, disabled }) {
       if (!['AFG', 'FA'].includes(valor.tipo)) return null;
       const fallecimiento = valor.tipo === 'FA';
       const actualizar = field => event => onChange({ ...valor, [field]: event.target.value });
@@ -354,8 +466,8 @@
                         const estado = obtenerEstado(empleado, dia.fecha);
                         const fondo = obtenerColor(estado);
                         const textoOscuro = estado && ['CS', 'PT', 'CH'].includes(estado.tipo);
-                        const descripcion = `${empleado.nombre} · ${formatearFecha(dia.fecha)} · ${estado ? (estado.localidad ? `${estado.tipo} ${estado.localidad}` : estado.tipo) : 'Sin situación registrada'}`;
-                        return <td key={dia.fecha} className={`${i % 7 === 0 ? 'block-week-start ' : ''}${[0, 6].includes(dia.diaSemana) ? 'block-weekend ' : ''}${dia.fecha === fechaHoy ? 'block-today' : ''}`}><button type="button" className="block-day-button" aria-label={descripcion} title={descripcion} disabled={estado?.tipo === 'CS'} style={{ backgroundColor: fondo, color: textoOscuro ? '#172b3a' : estado ? '#fff' : 'inherit' }} onClick={() => onDayClick(empleado, dia.fecha, estado)}>{estado ? estado.tipo : ''}</button></td>;
+                        const descripcion = `${empleado.nombre} · ${formatearFecha(dia.fecha)} · ${estado ? (estado.localidad ? `${estado.tipo} ${estado.localidad}` : [estado.tipo,estadoFamilia(estado)].filter(Boolean).join(' · ')) : 'Sin situación registrada'}`;
+                        return <td key={dia.fecha} className={`${i % 7 === 0 ? 'block-week-start ' : ''}${[0, 6].includes(dia.diaSemana) ? 'block-weekend ' : ''}${dia.fecha === fechaHoy ? 'block-today' : ''}`}><button type="button" className="block-day-button" aria-label={descripcion} title={descripcion} disabled={estado?.tipo === 'CS'} style={{ backgroundColor: fondo, color: textoOscuro ? '#172b3a' : estado ? '#fff' : 'inherit' }} onClick={() => onDayClick(empleado, dia.fecha, estado)}>{estado ? estado.tipo + (pendientesFamilia(estado)?'*':'') : ''}</button></td>;
                       })}
                     </tr>
                   );
@@ -364,7 +476,7 @@
               </tbody>
             </table>
           </Box>
-          <div className="block-legend">
+          <div className="block-legend"><strong>* Pendiente de validación</strong>
             {[...TIPOS_PERMISO.map(t => t.valor), 'CS', 'BAJA'].map(tipo => <span className="block-legend-item" key={tipo} title={TIPOS_PERMISO.find(t => t.valor === tipo)?.etiqueta || (tipo === 'CS' ? 'Comisión de servicio' : 'Baja definitiva')}><i style={{ backgroundColor: obtenerColor({ tipo }) }} />{tipo}</span>)}
             <span style={{ marginLeft: 'auto' }}>Celda vacía: sin situación registrada · Pulsa un día para gestionar su permiso{ampliado ? ' · Esc para reducir' : ''}</span>
           </div>
@@ -982,10 +1094,10 @@
           alGuardar();
           const actualizados = await fetchData();
           if (disponibilidad && actualizados) setDisponibilidad(getDisponibilidad(actualizados, fechaConsultaInicio, fechaConsultaFin));
-          setSnackbar({ open: true, message: 'Permiso guardado en Firebase', severity: 'success' });
+          setSnackbar({ open: true, message: window.FamiliaresG50.familiar(form.tipo) && (!form.id || form.familiar_g50) ? 'Permiso guardado · ' + (window.FamiliaresG50.evaluar(form).estado==='pendiente'?'Pendiente de validación':'Validado') : 'Permiso guardado en Firebase', severity: 'success' });
         } catch (error) {
           if (error.code === 'G50_AVISO') {
-            setConfirmDialog({ title: 'Aviso de reglas', text: error.message,
+            setConfirmDialog({ title: error.familiar ? 'Confirmar permiso familiar' : 'Aviso de reglas', text: error.message,
               onConfirm: () => { setConfirmDialog(null); guardarFormularioPermiso(form, true, alGuardar); } });
           } else setSnackbar({ open: true, message: 'No se ha confirmado el guardado: ' + error.message, severity: 'error' });
         } finally { guardandoPermisoRef.current = false; setGuardandoPermiso(false); }
@@ -998,7 +1110,12 @@
 
       const eliminarPermisoGuardado = async (permiso, alEliminar = () => {}) => {
         if (guardandoPermisoRef.current || !permiso?.id) return;
-        if (!window.confirm('¿Seguro que deseas eliminar este permiso?')) return;
+        if (permiso.familiar_g50 && !permiso.originales) {
+          try { permiso = window.PermisosManual.edicion(permiso,data.permisos); }
+          catch (error) { setSnackbar({open:true,severity:'error',message:error.message}); return; }
+        }
+        const total = permiso.originales?.length || 1;
+        if (!window.confirm(total>1 ? '¿Eliminar el permiso completo con sus ' + total + ' tramos? Para quitar solo uno, edita el permiso.' : '¿Seguro que deseas eliminar este permiso?')) return;
         guardandoPermisoRef.current = true; setGuardandoPermiso(true);
         try {
           await window.PermisosManual.eliminar(window.firebaseDB, permiso);
@@ -1016,7 +1133,7 @@
       const handleDayClick = (dayStr, currentPermiso) => {
         if (currentPermiso?.tipo === 'CS') return;
         try {
-          setCalendarFormData(currentPermiso ? window.PermisosManual.edicion(currentPermiso) : { id: '', policia_id: consultaAgenteId, tipo: 'VA', fecha_inicio: dayStr, fecha_fin: dayStr, ejercicio: '' });
+          setCalendarFormData(currentPermiso ? window.PermisosManual.edicion(currentPermiso,data.permisos) : { id: '', policia_id: consultaAgenteId, tipo: 'VA', fecha_inicio: dayStr, fecha_fin: dayStr, ejercicio: '' });
           setDialogPermisoCalendar(true);
         } catch (error) { setSnackbar({ open: true, message: error.message, severity: 'error' }); }
       };
@@ -1024,7 +1141,7 @@
       const handleBloqueDayClick = (empleado, dayStr, currentPermiso) => {
         if (currentPermiso?.tipo === 'CS') return;
         try {
-          setBloqueFormData(currentPermiso ? window.PermisosManual.edicion(currentPermiso) : { id: '', policia_id: empleado.id, tipo: 'VA', fecha_inicio: dayStr, fecha_fin: dayStr, ejercicio: '' });
+          setBloqueFormData(currentPermiso ? window.PermisosManual.edicion(currentPermiso,data.permisos) : { id: '', policia_id: empleado.id, tipo: 'VA', fecha_inicio: dayStr, fecha_fin: dayStr, ejercicio: '' });
           setDialogPermisoBloque(true);
         } catch (error) { setSnackbar({ open: true, message: error.message, severity: 'error' }); }
       };
@@ -1381,6 +1498,8 @@
       const disponiblesFiltrados = (disponibilidad?.disponibles
         .filter(p => filtroSODisponibles === 'Todos' || p.so === filtroSODisponibles) || [])
         .sort(compararOrdenOperativo);
+      const pendientesAFG = data.permisos.filter(p => pendientesFamilia(p) && p.familiar_g50.orden === 1)
+        .sort((a,b)=>a.fecha_inicio.localeCompare(b.fecha_inicio));
       const targetIni = new Date(fechaConsultaInicio);
       const targetFin = new Date(fechaConsultaFin);
       const permisosFiltrados = data.permisos.filter(p => {
@@ -1646,7 +1765,7 @@
                       }}
                     >
                       <Typography variant="body2" fontWeight="bold">{dayNum}</Typography>
-                      {st && <Typography variant="caption" sx={{ display: 'block', mt: 1, lineHeight: 1.1 }}>{st.tipo === 'CS' ? `CS ${st.localidad}` : st.tipo}</Typography>}
+                      {st && <Typography variant="caption" sx={{ display: 'block', mt: 1, lineHeight: 1.1 }}>{st.tipo === 'CS' ? `CS ${st.localidad}` : [st.tipo,estadoFamilia(st)].filter(Boolean).join(' · ')}</Typography>}
                     </Box>
                   </Grid>
                 );
@@ -1687,33 +1806,39 @@
             </Paper>
 
             {/* TAB 0: GESTION EN BASE */}
-            {tabValue === 6 && <iframe title="Cuadrante de servicios" src="./cuadrante/" style={{display:'block',width:'100%',height:'78vh',border:0,borderRadius:10}} />}
+            {tabValue === 6 && <iframe title="Cuadrante de servicios" src="./cuadrante/?v=familia1" style={{display:'block',width:'100%',height:'78vh',border:0,borderRadius:10}} />}
             <TabPanel value={tabValue} index={0}>
               <Grid container spacing={4}>
                 <Grid item xs={12} md={4}>
                   <Paper className="glass-card" sx={{ p: 3 }}>
+                    {pendientesAFG.length>0 && <Alert severity="warning" sx={{mb:2}}>
+                      <details><summary style={{cursor:'pointer'}}>Pendientes de validación ({pendientesAFG.length})</summary>
+                        {pendientesAFG.map(p=><Button key={p.id} size="small" sx={{display:'block',textAlign:'left',textTransform:'none'}} onClick={()=>handleDayClick(p.fecha_inicio,p)}>
+                          {data.efectivos.find(e=>e.id===p.policia_id)?.nombre} · {p.tipo} · {formatearFecha(p.fecha_inicio)} · Revisar
+                        </Button>)}
+                      </details></Alert>}
                     <Typography variant="h6" mb={2} fontWeight="600">Grabar Permiso</Typography>
                     <form onSubmit={handleFormSubmit}>
                       <FormControl fullWidth margin="normal" size="small">
                         <InputLabel>Filtrar por Equipo Operativo</InputLabel>
-                        <Select value={filtroEquipoFormulario} label="Filtrar por Equipo Operativo" onChange={(e) => { setFiltroEquipoFormulario(e.target.value); setFormData({...formData, policia_id: ''}); }}>
+                        <Select value={filtroEquipoFormulario} label="Filtrar por Equipo Operativo" onChange={(e) => { setFiltroEquipoFormulario(e.target.value); setFormData(actualizarPermiso(formData, {policia_id: ''})); }}>
                           {equiposDisponibles.map(eq => <MenuItem key={eq} value={eq}>{eq}</MenuItem>)}
                         </Select>
                       </FormControl>
                       <FormControl fullWidth margin="normal">
                         <InputLabel>Agente</InputLabel>
-                        <Select value={formData.policia_id} label="Agente" onChange={(e) => setFormData({...formData, policia_id: e.target.value})} required>
+                        <Select value={formData.policia_id} label="Agente" onChange={(e) => setFormData(actualizarPermiso(formData, {policia_id: e.target.value}))} required>
                           {efectivosFiltradosForm.map(p => <MenuItem key={p.id} value={p.id}>{p.nombre} (SO {p.so} - {etiquetaGamo(p.equipo)})</MenuItem>)}
                         </Select>
                       </FormControl>
                       <FormControl fullWidth margin="normal">
                         <InputLabel>Tipo de Permiso</InputLabel>
-                        <Select value={formData.tipo} label="Tipo de Permiso" onChange={(e) => setFormData({...formData, tipo: e.target.value})} required>
+                        <Select value={formData.tipo} label="Tipo de Permiso" onChange={(e) => setFormData(actualizarPermiso(formData, {tipo: e.target.value}))} required>
                           {TIPOS_PERMISO.map(tipo => <MenuItem key={tipo.valor} value={tipo.valor}>{tipo.etiqueta}</MenuItem>)}
                         </Select>
                       </FormControl>
-                      <TextField fullWidth margin="normal" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={formData.fecha_inicio} onChange={(e) => setFormData({...formData, fecha_inicio: e.target.value})} required />
-                      <TextField fullWidth margin="normal" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={formData.fecha_fin} onChange={(e) => setFormData({...formData, fecha_fin: e.target.value})} required />
+                      <TextField fullWidth margin="normal" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={formData.fecha_inicio} onChange={(e) => setFormData(actualizarPermiso(formData, {fecha_inicio: e.target.value}))} required />
+                      <TextField fullWidth margin="normal" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={formData.fecha_fin} onChange={(e) => setFormData(actualizarPermiso(formData, {fecha_fin: e.target.value}))} required />
                       <CamposEjercicioPermiso valor={formData} onChange={setFormData} disabled={guardandoPermiso} />
                   <CamposPermisoFamiliar valor={formData} onChange={setFormData} disabled={guardandoPermiso} />
                       <Button type="submit" variant="contained" fullWidth sx={{ mt: 3, py: 1.5 }} disabled={guardandoPermiso} disableElevation>{guardandoPermiso ? 'Guardando…' : 'Registrar Permiso'}</Button>
@@ -1808,7 +1933,8 @@
                             <TableRow key={p.id || i}>
                               <TableCell>{agente.nombre || p.policia_id}</TableCell>
                               <TableCell>SO {agente.so} - {etiquetaGamo(agente.equipo)}</TableCell>
-                              <TableCell><Chip label={p.tipo} size="small" color={p.tipo==='BJ'?'error':'default'} /></TableCell>
+                              <TableCell><Chip label={p.tipo} size="small" color={p.tipo==='BJ'?'error':pendientesFamilia(p)?'warning':'default'} />
+                                {p.familiar_g50 && <Typography display="block" variant="caption" color={pendientesFamilia(p)?'warning.dark':'success.dark'}>{estadoFamilia(p)}</Typography>}</TableCell>
                               <TableCell>{formatearFecha(p.fecha_inicio)}</TableCell><TableCell>{formatearFecha(p.fecha_fin)}</TableCell>
                               <TableCell align="center">
                                 <IconButton size="small" color="primary" title="Editar permiso" aria-label="Editar permiso" onClick={() => handleDayClick(p.fecha_inicio, p)}>
@@ -2293,12 +2419,12 @@
                 <DialogContent>
                   <FormControl fullWidth margin="dense" size="small" sx={{ mt: 2 }}>
                     <InputLabel>Tipo de Permiso</InputLabel>
-                    <Select value={calendarFormData.tipo} label="Tipo de Permiso" onChange={(e) => setCalendarFormData({...calendarFormData, tipo: e.target.value})} required>
-                      {TIPOS_PERMISO.map(tipo => <MenuItem key={tipo.valor} value={tipo.valor}>{tipo.etiqueta}</MenuItem>)}
+                    <Select disabled={!!calendarFormData.familiar_g50} value={calendarFormData.tipo} label="Tipo de Permiso" onChange={(e) => setCalendarFormData(actualizarPermiso(calendarFormData, {tipo: e.target.value}))} required>
+                      {TIPOS_PERMISO.map(tipo => <MenuItem disabled={!!calendarFormData.id && window.FamiliaresG50.familiar(tipo.valor) && tipo.valor !== calendarFormData.tipoOriginal} key={tipo.valor} value={tipo.valor}>{tipo.etiqueta}</MenuItem>)}
                     </Select>
                   </FormControl>
-                  <TextField fullWidth margin="dense" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={calendarFormData.fecha_inicio} onChange={(e) => setCalendarFormData({...calendarFormData, fecha_inicio: e.target.value})} required sx={{ mt: 2 }}/>
-                  <TextField fullWidth margin="dense" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={calendarFormData.fecha_fin} onChange={(e) => setCalendarFormData({...calendarFormData, fecha_fin: e.target.value})} required sx={{ mt: 2 }}/>
+                  <TextField fullWidth margin="dense" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={calendarFormData.fecha_inicio} onChange={(e) => setCalendarFormData(actualizarPermiso(calendarFormData, {fecha_inicio: e.target.value}))} required sx={{ mt: 2 }}/>
+                  <TextField fullWidth margin="dense" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={calendarFormData.fecha_fin} onChange={(e) => setCalendarFormData(actualizarPermiso(calendarFormData, {fecha_fin: e.target.value}))} required sx={{ mt: 2 }}/>
                   <CamposEjercicioPermiso valor={calendarFormData} onChange={setCalendarFormData} disabled={guardandoPermiso} />
                   <CamposPermisoFamiliar valor={calendarFormData} onChange={setCalendarFormData} disabled={guardandoPermiso} />
                 </DialogContent>
@@ -2317,12 +2443,12 @@
                 <DialogContent>
                   <FormControl fullWidth margin="dense" size="small" sx={{ mt: 2 }}>
                     <InputLabel>Tipo de Permiso</InputLabel>
-                    <Select value={bloqueFormData.tipo} label="Tipo de Permiso" onChange={(e) => setBloqueFormData({...bloqueFormData, tipo: e.target.value})} required>
-                      {TIPOS_PERMISO.map(tipo => <MenuItem key={tipo.valor} value={tipo.valor}>{tipo.etiqueta}</MenuItem>)}
+                    <Select disabled={!!bloqueFormData.familiar_g50} value={bloqueFormData.tipo} label="Tipo de Permiso" onChange={(e) => setBloqueFormData(actualizarPermiso(bloqueFormData, {tipo: e.target.value}))} required>
+                      {TIPOS_PERMISO.map(tipo => <MenuItem disabled={!!bloqueFormData.id && window.FamiliaresG50.familiar(tipo.valor) && tipo.valor !== bloqueFormData.tipoOriginal} key={tipo.valor} value={tipo.valor}>{tipo.etiqueta}</MenuItem>)}
                     </Select>
                   </FormControl>
-                  <TextField fullWidth margin="dense" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={bloqueFormData.fecha_inicio} onChange={(e) => setBloqueFormData({...bloqueFormData, fecha_inicio: e.target.value})} required sx={{ mt: 2 }}/>
-                  <TextField fullWidth margin="dense" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={bloqueFormData.fecha_fin} onChange={(e) => setBloqueFormData({...bloqueFormData, fecha_fin: e.target.value})} required sx={{ mt: 2 }}/>
+                  <TextField fullWidth margin="dense" label="Fecha Inicio" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={bloqueFormData.fecha_inicio} onChange={(e) => setBloqueFormData(actualizarPermiso(bloqueFormData, {fecha_inicio: e.target.value}))} required sx={{ mt: 2 }}/>
+                  <TextField fullWidth margin="dense" label="Fecha Fin" type="date" InputLabelProps={{ shrink: true }} inputProps={{ lang: 'es-ES' }} value={bloqueFormData.fecha_fin} onChange={(e) => setBloqueFormData(actualizarPermiso(bloqueFormData, {fecha_fin: e.target.value}))} required sx={{ mt: 2 }}/>
                   <CamposEjercicioPermiso valor={bloqueFormData} onChange={setBloqueFormData} disabled={guardandoPermiso} />
                   <CamposPermisoFamiliar valor={bloqueFormData} onChange={setBloqueFormData} disabled={guardandoPermiso} />
                 </DialogContent>
@@ -2357,7 +2483,7 @@
 
             <Dialog open={!!confirmDialog} onClose={() => setConfirmDialog(null)}>
               <DialogTitle>{confirmDialog?.title}</DialogTitle>
-              <DialogContent><Typography>{confirmDialog?.text}</Typography></DialogContent>
+              <DialogContent><Typography sx={{whiteSpace:'pre-line'}}>{confirmDialog?.text}</Typography></DialogContent>
               <DialogActions>
                 <Button onClick={() => setConfirmDialog(null)}>Cancelar</Button>
                 <Button onClick={confirmDialog?.onConfirm} variant="contained" color="primary">Confirmar</Button>
