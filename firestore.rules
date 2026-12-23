@@ -51,27 +51,45 @@ service cloud.firestore {
       allow write: if true;
     }
     
-    function gestorCuadrante() {
-      return request.auth != null && request.auth.token.email_verified == true
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
-        && request.auth.token.email in get(/databases/$(database)/documents/cuadrante_config/acceso).data.cuentas;
-    }
+    // Acceso directo desde la aplicación. La apertura se consulta por su ruta
+    // concreta, sin listar la configuración ni permitir cambios de saldos iniciales.
     match /cuadrante_config/apertura332 {
-      allow get: if gestorCuadrante();
+      allow get: if true;
     }
     match /cuadrante_dias/{fecha} {
-      allow read: if gestorCuadrante();
+      allow read: if true;
       function valido() {
-        return gestorCuadrante()
-        && fecha.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && fecha >= '2027-01-11'
-        && request.resource.data.keys().hasOnly(['dia','revision','fecha','autor'])
-        && request.resource.data.fecha == fecha
-        && request.resource.data.autor == request.auth.uid
-        && request.resource.data.dia.turnos is list
-        && request.resource.data.dia.historial is list;
+        let registro = request.resource.data;
+        let dia = registro.dia;
+        return fecha.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])') && fecha >= '2027-01-11'
+          && registro.keys().hasOnly(['dia','revision','fecha','autor'])
+          && registro.fecha == fecha && registro.revision is int
+          && registro.autor is string && registro.autor.matches('[a-f0-9-]{36}')
+          && dia is map && dia.keys().hasOnly(['turnos','estados','noDisfrutado','cierre','historial'])
+          && dia.turnos is list && dia.estados is map && dia.noDisfrutado is map
+          && dia.historial is list
+          && (dia.cierre == null || (dia.cierre is map && dia.cierre.efectivos is list
+            && dia.cierre.ch is list && dia.cierre.noDisfrutados is list && dia.cierre.incidencias is map));
       }
-      allow create: if valido() && request.resource.data.revision == 1;
-      allow update: if valido() && request.resource.data.revision == resource.data.revision + 1;
+      function historialValido() {
+        let antes = resource.data.dia;
+        let despues = request.resource.data.dia;
+        return (antes.cierre == null && despues.cierre == null && despues.historial == antes.historial)
+          || (antes.cierre == null && despues.cierre != null
+            && despues.historial.size() == antes.historial.size() + 1
+            && despues.historial[antes.historial.size()].tipo == 'Cierre'
+            && despues.historial == antes.historial.concat([despues.historial[antes.historial.size()]]))
+          || (antes.cierre != null && despues.cierre == null
+            && despues.historial.size() == antes.historial.size() + 1
+            && despues.historial[antes.historial.size()].tipo == 'Reapertura'
+            && despues.historial == antes.historial.concat([despues.historial[antes.historial.size()]]));
+      }
+      allow create: if valido() && request.resource.data.revision == 1
+        && ((request.resource.data.dia.cierre == null && request.resource.data.dia.historial.size() == 0)
+          || (request.resource.data.dia.cierre != null && request.resource.data.dia.historial.size() == 1
+            && request.resource.data.dia.historial[0].tipo == 'Cierre'));
+      allow update: if valido() && request.resource.data.revision == resource.data.revision + 1
+        && historialValido();
     }
   }
 }

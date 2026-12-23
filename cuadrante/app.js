@@ -73,7 +73,7 @@ function controlesSeleccion(personas, activos, modo) {
     const total = grupo.length;
     const cantidad = grupo.filter(p=>activos.has(p.id)).length;
     const etiqueta = so ? 'SO ' + so : 'Todos';
-    return `<button type="button" data-lote="${modo}" data-grupo="${so}" aria-pressed="${cantidad===total}">${cantidad===total ? 'Quitar' : 'Marcar'} ${modo==='ch' ? 'CH · ' : ''}${etiqueta} (${cantidad}/${total})</button>`;
+    return `<button type="button" data-lote="${modo}" data-grupo="${escape(so)}" aria-pressed="${cantidad===total}">${cantidad===total ? 'Quitar' : 'Marcar'} ${modo==='ch' ? 'CH · ' : ''}${etiqueta} (${cantidad}/${total})</button>`;
   };
   const grupos = motor.grupos.map(so => personas.filter(p => p.so===so)).filter(g => g.length);
   return `<div class="vistas lotes">${modo==='manual'||grupos.length>1 ? boton('',personas) : ''}${grupos.map(g => boton(g[0].so,g)).join('')}</div>`;
@@ -92,7 +92,7 @@ function panelCH(fila, resultados) {
 
 function listaSeleccion(personas, tipo, activos) {
   if (!personas.length) return '<p class="guia">Sin integrantes disponibles.</p>';
-  return equiposTurno(personas, p => `<label><input type="checkbox" data-asignar="${tipo}" data-grupo="${p.so}" value="${escape(p.id)}"${checked(activos.has(p.id))}> <span>${nombre(p)}</span></label>`);
+  return equiposTurno(personas, p => `<label><input type="checkbox" data-asignar="${tipo}" data-grupo="${escape(p.so)}" value="${escape(p.id)}"${checked(activos.has(p.id))}> <span>${nombre(p)}</span></label>`);
 }
 
 function festivo(f) {
@@ -128,10 +128,10 @@ function tarjeta(fila, resultados, cerrado) {
           <label>Servicio<input data-texto="titulo" maxlength="90" value="${escape(t.titulo)}"></label>
           <label>Horario o indicaciones<textarea rows="3" data-texto="horario" maxlength="420">${escape(fila.horario)}</textarea></label>
         </div>
-        ${t.pendienteReparto ? `<p class="alerta">Cifra anterior sin repartir · ${t.pendienteReparto}. Indica cuántos pueden compensar en cada SO.</p>` : ''}
+        ${t.pendienteReparto ? `<p class="alerta">Cifra anterior sin repartir · ${escape(t.pendienteReparto)}. Indica cuántos pueden compensar en cada SO.</p>` : ''}
         <div class="cupos-so">${motor.subgruposTurno(fila).map(so => {
           const max = trabajan.filter(p => p.so === so).length;
-          return `<label>Pueden compensar · SO ${so}<input data-cupo="${so}" type="number" min="0" max="${max}" value="${fila.cupos[so] || 0}"></label>`;
+          return `<label>Pueden compensar · SO ${escape(so)}<input data-cupo="${escape(so)}" type="number" min="0" max="${max}" value="${escape(fila.cupos[so] || 0)}"></label>`;
         }).join('')}</div>
         ${!cerrado ? '<button type="button" data-accion="restablecer">Restaurar indicaciones y cupos automáticos</button>' : ''}
         ${fila.avisoEO ? '<p class="alerta deficit">En Granada se prevén de 2 a 6 EO, salvo orden exacta o cobertura de mañana y tarde por el mismo GO.</p>' : ''}
@@ -146,7 +146,7 @@ function tarjeta(fila, resultados, cerrado) {
           ${listaSeleccion(refuerzos, 'operativo', activos)}
         </details>
         <details>
-          <summary>Equipo de Mando · Control privado (${nombrados.filter(p => p.so === 'EM').length})</summary>
+          <summary>Equipo de Mando · Solo en gestión (${nombrados.filter(p => p.so === 'EM').length})</summary>
           ${listaSeleccion(elegibles.filter(p => p.so === 'EM'), 'mando', activos)}
         </details>
         <button type="button" data-accion="retirar">Quitar turno</button>
@@ -157,7 +157,7 @@ function tarjeta(fila, resultados, cerrado) {
 function secciones(lista, fila, columnas = 4) {
   return agrupar(lista, v => v.p.so).map(so => {
     const id = so[0].p.so;
-    const titulo = id === 'EM' ? 'Equipo de Mando · Privado' : 'Subgrupo ' + id;
+    const titulo = id === 'EM' ? 'Equipo de Mando · Solo en gestión' : 'Subgrupo ' + id;
     return `<tbody><tr class="fila-so"><th colspan="${columnas}">${titulo} <span>${so.length} componentes</span></th></tr>
       ${agrupar(so, v => v.p.equipo).map(eq => {
         const p = eq[0].p;
@@ -173,7 +173,7 @@ function celdaNombre(p) {
 }
 function tablaPersonas(resultados, cerrado) {
   const filtros = ['', '51', '54', '57', 'EM'].map(so =>
-    `<button type="button" data-so="${so}" aria-pressed="${so === filtroSO}">${so === 'EM' ? 'Mando' : so ? 'SO ' + so : 'Todos'}</button>`).join('');
+    `<button type="button" data-so="${escape(so)}" aria-pressed="${so === filtroSO}">${so === 'EM' ? 'Mando' : so ? 'SO ' + so : 'Todos'}</button>`).join('');
   const { totales: servicios, comision, pendientes } = motor.desglose(datos, semana);
   const filas = secciones(resultados.filter(v => !filtroSO || v.p.so === filtroSO), v => {
     const { p, estado, incidencia, revisable, noDisfrutado, hubieraEntrado } = v;
@@ -220,7 +220,7 @@ function renderEditor() {
       ${tablaPersonas(calculo.resultados, cerrado)}
     </section>
     ${dia.historial.length ? `<details class="panel"><summary>Historial del día</summary><ul>${dia.historial.map(h =>
-      `<li>${h.tipo} · ${escape(new Date(h.at).toLocaleString('es-ES'))}</li>`).join('')}</ul></details>` : ''}`;
+      `<li>${escape(h.tipo)} · ${escape(new Date(h.at).toLocaleString('es-ES'))}</li>`).join('')}</ul></details>` : ''}`;
 }
 
 function prepararImpresion() {
@@ -257,11 +257,11 @@ function renderCompartir() {
   $('cuadrante-publico').innerHTML = `<div class="hoja"><h2>Gamo 50 · Semana ${indice + 1} del bloque ${motor.bloque.numero} · ${rango(diasVisibles)}</h2>
   <div class="tabla-desplazable"><table>
     <thead><tr><th>SO</th>${diasVisibles.map((f, i) => `<th class="${festivo(f) ? 'festivo' : i >= 5 ? (i === 5 ? 'sabado' : 'domingo') : ''}">${diaSemana[i]}<br>${corta(f)}${festivo(f) ? ' · Festivo' : ''}</th>`).join('')}</tr></thead>
-    <tbody>${motor.grupos.map(so => `<tr><th scope="row">Gamo ${so}</th>${dias.map((turnosDia,i) => `<td class="${festivo(diasVisibles[i]) ? 'dia-festivo' : ''}">${turnosDia.map(t => {
+    <tbody>${motor.grupos.map(so => `<tr><th scope="row">Gamo ${escape(so)}</th>${dias.map((turnosDia,i) => `<td class="${festivo(diasVisibles[i]) ? 'dia-festivo' : ''}">${turnosDia.map(t => {
       const miembros = t.personas.filter(p => p.so === so);
       return miembros.length ? td(t, miembros) : '';
     }).join('')}</td>`).join('')}</tr>
-    <tr class="compensaciones"><th scope="row">Pueden compensar:</th>${dias.map(ts => `<td>${ts.filter(t => t.compensanSO[so] > 0).map(t => `<div>${motor.turnos[t.turno]} · ${t.compensanSO[so]}</div>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody>
+    <tr class="compensaciones"><th scope="row">Pueden compensar:</th>${dias.map(ts => `<td>${ts.filter(t => t.compensanSO[so] > 0).map(t => `<div>${motor.turnos[t.turno]} · ${escape(t.compensanSO[so])}</div>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody>
     <tfoot><tr><th>Total</th>${dias.map(ts => `<td>${new Set(ts.flatMap(t => t.personas.map(p => p.nombre))).size}</td>`).join('')}</tr></tfoot>
   </table></div></div>`;
 }
@@ -315,7 +315,7 @@ function resumenHoras(t) {
       (c.provisional ? ' (descanso pendiente)' : c.interrumpido ? ' (descanso interrumpido)' : '');
     grupos.set(texto, (grupos.get(texto) || 0) + 1);
   }
-  return `<p class="resumen-horas">${h.inicio} – ${h.fin}${h.siguiente ? ' (+1 día)' : ''} · ${h.noche ? 'Noche' : motor.turnos[t.turno]}<br>${[...grupos].map(([texto,n]) => n + ' × ' + texto).join(' · ')}</p>`;
+  return `<p class="resumen-horas">${escape(h.inicio)} – ${escape(h.fin)}${h.siguiente ? ' (+1 día)' : ''} · ${h.noche ? 'Noche' : motor.turnos[t.turno]}<br>${[...grupos].map(([texto,n]) => n + ' × ' + texto).join(' · ')}</p>`;
 }
 
 function leerHoras(caja) {
@@ -345,11 +345,11 @@ function abrirCierre() {
   $('horas-reales').innerHTML = filas.map(({t, trabajan}) => {
     const anterior = [...dia.historial].reverse().find(e => e.efectivos);
     const h = anterior?.efectivos.find(e => e.id === t.id && e.turno === t.turno)?.horas || motor.horasDefecto(t.turno);
-    return `<fieldset class="horas-turno" data-id="${escape(t.id)}" data-turno="${t.turno}">
+    return `<fieldset class="horas-turno" data-id="${escape(t.id)}" data-turno="${escape(t.turno)}">
       <legend>${motor.turnos[t.turno]}${t.titulo && t.titulo !== motor.turnos[t.turno] ? ' · ' + escape(t.titulo) : ''} · ${trabajan.length} efectivos</legend>
       <div class="campos">
-        <label>Hora de inicio<input required type="time" name="inicio" value="${h?.inicio || ''}"></label>
-        <label>Hora de fin<input required type="time" name="fin" value="${h?.fin || ''}"></label>
+        <label>Hora de inicio<input required type="time" name="inicio" value="${escape(h?.inicio || '')}"></label>
+        <label>Hora de fin<input required type="time" name="fin" value="${escape(h?.fin || '')}"></label>
       </div>
       <label><input type="checkbox" name="siguiente"${checked(h?.siguiente && h.fin >= h.inicio)}> Termina al día siguiente aunque la hora sea igual o posterior</label>
       ${t.turno === 'N' ? '' : `<label><input type="checkbox" name="noche"${checked(h?.forzarNoche)}> Computar como noche</label>`}
@@ -499,7 +499,9 @@ const principal = window.parent;
 const db = principal.firebaseDB;
 const main = document.querySelector('main');
 const revisiones = new Map(), cola = new Map(), enviando = new Set(), fuentes = {};
-let listo = false, fallo = false, version, usuario;
+// Identificador efímero para distinguir los ecos de esta pestaña de ediciones simultáneas.
+const autor = crypto.randomUUID();
+let listo = false, fallo = false, version;
 const bajas = [];
 function parar(mensaje) {
   fallo = true;
@@ -507,14 +509,23 @@ function parar(mensaje) {
   $('cierre-real').close();
   main.inert = true;
   $('imprimir').disabled = true;
+  $('acceso').hidden = false;
+  aviso('Sin sincronizar.', true);
   $('mensaje').textContent = mensaje + ' Recarga para volver a conectar.';
   principal.guardandoCuadrante = false;
   window.scrollTo(0,0);
 }
 function guardar() {
   if (fallo || !listo) return;
-  const dia = JSON.parse(JSON.stringify(semana[fecha]));
-  cola.set(fecha,{dia,control:version});
+  // La ventana principal carga Firebase. Construir allí la copia completa, incluidos
+  // los objetos anidados, para que Firestore la reconozca como un documento simple.
+  const registro = principal.JSON.parse(JSON.stringify({dia:semana[fecha], fecha, autor}));
+  const pendientes = cola.get(fecha) || [];
+  const ultimo = pendientes.at(-1);
+  // Agrupar pulsaciones de texto, pero conservar cada cierre y reapertura.
+  if (ultimo && ultimo.registro.dia.historial.length === registro.dia.historial.length) pendientes.pop();
+  pendientes.push({registro,control:version});
+  cola.set(fecha,pendientes);
   principal.guardandoCuadrante = true;
   aviso('Guardando…');
   enviar(fecha);
@@ -524,18 +535,20 @@ async function enviar(f) {
   enviando.add(f);
   try {
     while (cola.has(f) && !fallo) {
-      const {dia,control} = cola.get(f);
-      cola.delete(f);
+      const pendientes = cola.get(f);
+      const {registro,control} = pendientes.shift();
+      if (!pendientes.length) cola.delete(f);
       const anterior = revisiones.get(f) || 0;
       const ref = db.collection('cuadrante_dias').doc(f);
+      registro.revision = anterior + 1;
       await db.runTransaction(async tx => {
         const actual = await tx.get(ref);
         if ((actual.data()?.revision || 0) !== anterior) throw Error('conflicto');
-        if (dia.cierre) {
+        if (registro.dia.cierre) {
           const estado = await tx.get(db.doc('control_permisos/version'));
           if (estado.data()?.version !== control || !navigator.onLine) throw Error('conflicto');
         }
-        tx.set(ref,{dia,fecha:f,revision:anterior+1,autor:usuario.uid});
+        tx.set(ref,registro);
       });
       revisiones.set(f,anterior+1);
     }
@@ -545,7 +558,13 @@ async function enviar(f) {
       aviso('Guardado en Firebase.');
     }
   } catch (e) {
-    parar('No se guardó el cambio del '+corta(f)+(e.message==='conflicto' ? '. Los datos han cambiado en otro dispositivo.' : '. Comprueba la conexión y el acceso.'));
+    enviando.delete(f);
+    if (fallo) return;
+    const motivo = e.message === 'conflicto' ? 'El día o los permisos han cambiado. Revisa la versión actual.'
+      : e.code === 'permission-denied' ? 'Firebase no ha admitido la escritura.'
+      : e.code === 'invalid-argument' ? 'El formato del turno no es válido.'
+      : 'Comprueba la conexión.';
+    parar('No se guardó el cambio del '+corta(f)+'. '+motivo);
   }
 }
 function actualizar() {
@@ -570,6 +589,7 @@ function actualizar() {
   };
   if (!listo) {
     listo = true;
+    $('acceso').hidden = true;
     main.hidden = false;
     $('imprimir').disabled = false;
     $('selector-bloque').innerHTML = numeros.map(n => {
@@ -587,20 +607,20 @@ function actualizar() {
   fecha = seleccionada;
   render();
 }
-async function conectar(user) {
-  usuario = user;
-  $('salir').hidden = false;
-  $('entrar').hidden = true;
-  $('mensaje').textContent = 'Comprobando acceso…';
+async function conectar() {
+  if (!db) {
+    $('mensaje').textContent='Abre el cuadrante desde la aplicación Gamo 50. Si ya estás en ella, recarga la página.';
+    return;
+  }
   try {
     const inicio = await db.doc('cuadrante_config/apertura332').get({source:'server'});
     if (!inicio.exists) throw Error();
     fuentes.apertura = inicio.data().personas;
   } catch {
-    $('mensaje').textContent = 'No se pudo acceder al cuadrante. Comprueba la conexión o cambia de cuenta.';
+    parar('No se pudieron cargar los saldos iniciales. Comprueba la conexión.');
     return;
   }
-  $('mensaje').textContent = user.email;
+  if (fallo) return;
   semana = {};
   const error = ()=>parar('Se ha interrumpido la sincronización del cuadrante.');
   function escuchar(ref, recibir) {
@@ -623,7 +643,10 @@ async function conectar(user) {
       const f=doc.id, r=doc.data();
       if (f<'2027-01-11' || r.revision <= (revisiones.get(f)||0)) continue;
       if (enviando.has(f)) {
-        if (r.autor!==usuario.uid || r.revision>(revisiones.get(f)||0)+1) throw Error();
+        if (r.autor!==autor || r.revision>(revisiones.get(f)||0)+1) {
+          parar('Otro dispositivo ha modificado el día '+corta(f)+'. Revisa los cambios antes de continuar.');
+          return false;
+        }
         continue;
       }
       revisiones.set(f,r.revision);
@@ -635,29 +658,7 @@ async function conectar(user) {
   });
 }
 $('imprimir').disabled=true;
-function iniciar() {
-  if (!db || !principal.firebase?.auth) {
-    $('mensaje').textContent='Abre el cuadrante desde la aplicación Gamo 50. Si ya estás en ella, recarga la página.';
-    return;
-  }
-  const auth = principal.firebase.auth();
-  $('entrar').onclick=async()=>{
-    try {
-      const provider = new principal.firebase.auth.GoogleAuthProvider();
-      provider.setCustomParameters({prompt:'select_account'});
-      await auth.signInWithPopup(provider);
-    } catch { $('mensaje').textContent='No se completó el acceso. Permite ventanas emergentes y vuelve a intentarlo.'; }
-  };
-  $('salir').onclick=()=>{ if (!principal.guardandoCuadrante) auth.signOut(); };
-  bajas.push(auth.onAuthStateChanged(user=>{
-    if (usuario && user?.uid!==usuario.uid) { main.hidden=true; location.reload(); return; }
-    if (user) conectar(user);
-    else {
-      $('mensaje').textContent='Acceso reservado a la gestión del cuadrante.';
-      $('entrar').hidden=false;
-    }
-  }));
-}
 window.addEventListener('pagehide',()=>bajas.splice(0).forEach(fn=>fn()));
 window.addEventListener('offline',()=>parar('Sin conexión. No se pueden guardar cambios.'));
-iniciar();
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+conectar();
