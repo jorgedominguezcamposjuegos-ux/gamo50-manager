@@ -171,14 +171,27 @@ function celdaNombre(p) {
   const rol = ['JEO','JSO'].includes(p.funcion) ? p.funcion : '';
   return `<th scope="row">${nombre(p)}${rol ? ` <small class="rol">${rol}</small>` : ''}</th>`;
 }
+function controlDisfrute(v, cerrado) {
+  const id = escape(v.p.id);
+  const tipo = v.incidencia.tipo === 'AP' ? 'AP' : 'VA suelta';
+  const cuenta = v.noDisfrutado ? '0 servicios' : '1 servicio';
+  const modo = cerrado ? 'Cerrado' : v.ajusteManual ? 'Manual' : 'Automático';
+  return `<div class="ajuste-permiso">
+    <label><input type="checkbox" data-devolver="${id}"${checked(v.noDisfrutado)}
+      aria-label="${tipo} no disfrutado de ${escape(v.p.nombre)}"> No disfrutado</label>
+    <small>${tipo} · ${cuenta} · ${modo}</small>
+    ${!cerrado && v.ajusteManual ? `<button type="button" data-automatico="${id}">Volver a automático</button>` : ''}
+  </div>`;
+}
+
 function tablaPersonas(resultados, cerrado) {
   const filtros = ['', '51', '54', '57', 'EM'].map(so =>
     `<button type="button" data-so="${escape(so)}" aria-pressed="${so === filtroSO}">${so === 'EM' ? 'Mando' : so ? 'SO ' + so : 'Todos'}</button>`).join('');
   const { totales: servicios, comision, pendientes } = motor.desglose(datos, semana);
   const filas = secciones(resultados.filter(v => !filtroSO || v.p.so === filtroSO), v => {
-    const { p, estado, incidencia, revisable, noDisfrutado, hubieraEntrado } = v;
+    const { p, estado, incidencia, revisable, hubieraEntrado } = v;
     const control = incidencia
-      ? revisable ? `<label><input type="checkbox" data-devolver="${escape(p.id)}"${checked(noDisfrutado)}> No disfrutado</label>` : '—'
+      ? revisable ? controlDisfrute(v,cerrado) : '—'
       : hubieraEntrado ? `<select aria-label="Situación de ${escape(p.nombre)}" data-estado-persona="${escape(p.id)}">${opciones({ '': 'Según nombramiento', CH: 'CH de día completo', Libre: 'Libre' }, semana[fecha].estados[p.id] || '')}</select>` : '—';
     const ch = saldoPersona(p);
     const meta = objetivos.get(p.id);
@@ -217,6 +230,7 @@ function renderEditor() {
     <div class="turnos">${calculo.filas.map(f => tarjeta(f, calculo.resultados, cerrado)).join('')}</div>
     <section class="panel"><h2>Situación individual</h2>
       <p class="guia">Se suman los días cerrados de las cuatro semanas. El objetivo se ajusta a los días computables de cada componente.</p>
+      ${!cerrado && calculo.resultados.some(v=>v.revisable) ? '<p class="guia">AP y VA sueltas suman un servicio si le tocaba trabajar. Si libraba, se marca «No disfrutado». Puedes cambiar la casilla antes de cerrar.</p>' : ''}
       ${tablaPersonas(calculo.resultados, cerrado)}
     </section>
     ${dia.historial.length ? `<details class="panel"><summary>Historial del día</summary><ul>${dia.historial.map(h =>
@@ -379,6 +393,19 @@ function limpiarAjustes(dia) {
   for (const v of vista.resultados) if (!v.hubieraEntrado || v.incidencia) delete dia.estados[v.p.id];
 }
 
+function cambiarDisfrute(id, valor) {
+  const dia = semana[fecha];
+  if (dia.cierre) return;
+  const fila = motor.vistaDia(datos,fecha,dia).resultados.find(v=>v.p.id===id);
+  if (!fila?.revisable) return;
+  motor.ajustarDisfrute(dia,fila,valor);
+  guardar();
+  const desplazamiento = $('editor').querySelector('.gestion-personas').parentElement.scrollLeft;
+  renderEditor();
+  $('editor').querySelector('.gestion-personas').parentElement.scrollLeft = desplazamiento;
+  Array.from($('editor').querySelectorAll('[data-devolver]')).find(el=>el.dataset.devolver===id)?.focus({preventScroll:true});
+}
+
 function acciones() {
   $('selector-bloque').onchange = e => abrirBloque(Number(e.target.value));
   $('anterior').onclick = () => abrirBloque(motor.bloque.numero - 1);
@@ -397,6 +424,7 @@ function acciones() {
   document.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button || !datos) return;
+    if (button.dataset.automatico) return cambiarDisfrute(button.dataset.automatico,null);
     if (button.dataset.lote) {
       const articulo = button.closest('article');
       const ch = button.dataset.lote === 'ch';
@@ -488,7 +516,7 @@ function acciones() {
     if (estadoPersona) {
       if (input.value) dia.estados[estadoPersona] = input.value;
       else delete dia.estados[estadoPersona];
-    } else if (devolver) dia.noDisfrutado[devolver] = input.checked;
+    } else if (devolver) return cambiarDisfrute(devolver,input.checked);
     else return;
     guardar(); render();
   });

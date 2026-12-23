@@ -54,7 +54,7 @@
     const permisos = datos.permisos.filter(v => v.policia_id === p.id);
     const eseDia = permisos.filter(v => enRango(v, fecha));
     const permiso = eseDia.find(v => !['PN', 'PSS'].includes(v.tipo)) || eseDia[0];
-    if (permiso) return permiso.tipo === 'VA' && permiso.fecha_inicio === permiso.fecha_fin
+    if (permiso) return permiso.tipo === 'VA' && permiso.suelta === undefined && permiso.fecha_inicio === permiso.fecha_fin
       ? { ...permiso, suelta: true } : permiso;
     if (datos.activo && !datos.activo(p,fecha)) return {tipo:'Sin alta'};
     if (datos.asignaciones) return datos.asignaciones.some(c=>enRango(c,fecha) && c.ids.has(p.id)) ? {tipo:'Comisión'} : null;
@@ -114,6 +114,27 @@
     return cupos;
   }
 
+  function admiteAjuste(permiso) {
+    return permiso?.tipo === 'AP' || (permiso?.tipo === 'VA' && permiso.suelta === true);
+  }
+
+  function ajustarDisfrute(dia, fila, valor) {
+    if (dia.cierre || !fila?.revisable) return;
+    if (valor === null) delete dia.noDisfrutado[fila.p.id];
+    else dia.noDisfrutado[fila.p.id] = {
+      permiso: fila.incidencia.id || '', tipo: fila.incidencia.tipo, valor
+    };
+  }
+
+  function ajusteGuardado(dia, id, permiso) {
+    const ajuste = dia.noDisfrutado?.[id];
+    // Los primeros cuadrantes guardaban la casilla como un booleano.
+    if (typeof ajuste === 'boolean') return ajuste;
+    if (ajuste?.permiso === (permiso.id || '') && ajuste.tipo === permiso.tipo &&
+        typeof ajuste.valor === 'boolean') return ajuste.valor;
+    return undefined;
+  }
+
   function vistaDia(datos, fecha, dia) {
     const rotacion = cadencia(fecha);
     const personas = [...datos.plantilla].sort(organico);
@@ -129,9 +150,9 @@
       const completos = t.tipo === 'MANUAL' ? grupos.filter(so => {
         const disponibles = personas.filter(p => p.so===so && (t.comision ? incidencias.get(p.id)?.tipo==='Comisión' : !incidencias.get(p.id)));
         return disponibles.length && disponibles.every(p => t.refuerzos.includes(p.id) && !t.retirados.includes(p.id));
-      }).length : 0;
+      }) : [];
       const automatico = !dia.cierre && !t.mandoManual && !t.mando.length &&
-        (completos>=2 || ['2SO','GO'].includes(t.tipo) || (t.tipo === 'EXACTO' && t.equipos?.length >= 4));
+        (completos.length>=2 || ['2SO','GO'].includes(t.tipo) || (t.tipo === 'EXACTO' && t.equipos?.length >= 4));
       const esNombrado = p => p.so === 'EM' ? (automatico ?
         (t.comision ? incidencias.get(p.id)?.tipo === 'Comisión' : !incidencias.get(p.id)) : t.mando.includes(p.id)) :
         (t.refuerzos.includes(p.id) || !pendiente && (
@@ -141,6 +162,15 @@
       const nombrados = personas.filter(p => esNombrado(p) &&
         (t.comision ? incidencias.get(p.id)?.tipo === 'Comisión' : incidencias.get(p.id)?.tipo !== 'Comisión'));
       nombrados.forEach(p => seleccion.add(p.id));
+      // El mando automático y el selector manual solo incluyen personal disponible.
+      // Inferir el turno teórico sin añadir al ausente al servicio ni al mínimo.
+      if (!dia.cierre && !t.comision && (automatico || completos.length)) {
+        for (const p of personas) {
+          if (!admiteAjuste(incidencias.get(p.id))) continue;
+          if ((p.so === 'EM' && automatico) ||
+              (completos.includes(p.so) && !t.retirados.includes(p.id))) seleccion.add(p.id);
+        }
+      }
       const acta = dia.cierre?.efectivos.find(e=>e.id===t.id);
       const trabajan = acta ? personas.filter(p=>acta.personas.includes(p.id)) : nombrados.filter(p => t.comision || (!incidencias.get(p.id) && !dia.estados[p.id]));
       for (const p of trabajan) {
@@ -165,10 +195,15 @@
     const resultados = personas.map(p => {
       const incidencia = incidencias.get(p.id);
       const hubieraEntrado = seleccion.has(p.id);
-      const revisable = Boolean(incidencia && (incidencia.tipo === 'AP' || incidencia.tipo === 'VA' && incidencia.suelta) && !hubieraEntrado);
-      const noDisfrutado = revisable && dia.noDisfrutado[p.id] === true;
+      const revisable = admiteAjuste(incidencia);
+      const ajuste = revisable ? ajusteGuardado(dia,p.id,incidencia) : undefined;
+      const automatico = !hubieraEntrado || dia.estados[p.id] === 'Libre';
+      // El acta ya cerrada es definitiva hasta que el gestor la reabra.
+      const noDisfrutado = revisable && (dia.cierre
+        ? dia.cierre.noDisfrutados.some(n => n.persona === p.id)
+        : ajuste ?? automatico);
       const estado = presencia.has(p.id) && incidencia?.tipo === 'Comisión' ? 'Trabaja en comisión' : (noDisfrutado ? 'Libre' : incidencia?.tipo) || (hubieraEntrado && dia.estados[p.id]) || (presencia.has(p.id) ? 'Trabaja' : 'Libre');
-      return { p, estado, incidencia, hubieraEntrado, revisable, noDisfrutado };
+      return { p, estado, incidencia, hubieraEntrado, revisable, noDisfrutado, ajusteManual: ajuste !== undefined };
     });
     return { filas, resultados, repetidos: [...repetidos] };
   }
@@ -231,11 +266,10 @@
     for (const f of fechas) {
       const dia = semana[f];
       if (!dia?.cierre) continue;
-      const { efectivos, ch, noDisfrutados } = dia.cierre;
+      const { efectivos, ch } = dia.cierre;
       const valores = new Map(ch.map(id => [id, 1]));
-      for (const { p, incidencia } of vistaDia(datos, f, dia).resultados) {
-        if ((incidencia?.tipo === 'AP' || (incidencia?.tipo === 'VA' && incidencia.suelta)) &&
-            !noDisfrutados.some(n => n.persona === p.id)) valores.set(p.id, 1);
+      for (const { p, revisable, noDisfrutado } of vistaDia(datos, f, dia).resultados) {
+        if (revisable && !noDisfrutado) valores.set(p.id, 1);
       }
       for (const turno of efectivos) for (const id of turno.personas) {
         const { valor, provisional } = computoTurno(semana,f,turno,id);
@@ -274,7 +308,7 @@
     if (vista.repetidos.length) throw Error('Hay personas nombradas en dos turnos. Revisa las asignaciones antes de cerrar.');
     if (vista.filas.some(f => f.pendiente)) throw Error('Completa la dotación pendiente antes de cerrar el día.');
     const ch = vista.resultados.filter(v => v.estado === 'CH').map(v => v.p.id);
-    const noDisfrutados = vista.resultados.filter(v => v.noDisfrutado).map(v => ({ persona: v.p.id, permiso: v.incidencia.id, tipo: v.incidencia.tipo }));
+    const noDisfrutados = vista.resultados.filter(v => v.noDisfrutado).map(v => ({ persona: v.p.id, permiso: v.incidencia.id || '', tipo: v.incidencia.tipo }));
     const efectivos = vista.filas.map(({ t, trabajan }) => {
       const personas = trabajan.map(p => p.id);
       const horas = personas.length ? horarioReal(t.turno, horarios[t.id]) : null;
@@ -341,7 +375,7 @@
     });
   }
 
-  return { generadasComision, horasDefecto, indicaciones, reparto, paraBloque, seleccionManual, ajustarCH, horarioReal, valorServicio, computoTurno, desglose, bloque, semanas, recuperarBloque, objetivo, proporcional, serviciosParciales, subgruposTurno, adaptarCompensaciones, apellidosCuadrante, fechas, grupos, turnos, destacado, organico, cadencia, nuevoTurno, bloqueVacio, vistaDia, saldoCH, cerrarDia, reabrirDia, datosCompartidos };
+  return { generadasComision, horasDefecto, indicaciones, reparto, paraBloque, seleccionManual, ajustarCH, ajustarDisfrute, horarioReal, valorServicio, computoTurno, desglose, bloque, semanas, recuperarBloque, objetivo, proporcional, serviciosParciales, subgruposTurno, adaptarCompensaciones, apellidosCuadrante, fechas, grupos, turnos, destacado, organico, cadencia, nuevoTurno, bloqueVacio, vistaDia, saldoCH, cerrarDia, reabrirDia, datosCompartidos };
   }
   const api = paraBloque(332);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

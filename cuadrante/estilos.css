@@ -154,3 +154,9 @@ td.servicios-bloque { background: #f3f7fb; }
 .equipos-exactos input { width:auto; }
 .alerta.deficit { color:#9d1727; background:#fff0f1; border-left:4px solid #bd2233; font-weight:650; }
 @media print { #acceso { display:none !important; } }
+
+.ajuste-permiso { display:grid; justify-items:start; gap:3px; white-space:nowrap; }
+.ajuste-permiso label { display:flex; align-items:center; gap:5px; cursor:pointer; }
+.ajuste-permiso input { margin:0; accent-color:var(--azul); }
+.ajuste-permiso small { color:#435d76; font-size:.76rem; }
+.ajuste-permiso button { font-size:.78rem; padding:3px 6px; }

@@ -43,3 +43,102 @@ test('Una comisión iniciada a mitad del bloque se computa incluso sin borrador 
   dias[viernes]=m.cerrarDia(datos,viernes,dias,undefined,{t:{inicio:'07:30',fin:'14:30'}});
   assert.equal(m.generadasComision(datos,dias).get('a'),0.5);
 });
+
+const permisoDia = {id:'p',policia_id:'a',tipo:'AP',fecha_inicio:fecha,fecha_fin:fecha};
+const datosDia = (permiso=permisoDia) => ({plantilla:[persona],permisos:[permiso],comisiones:[]});
+const filaDia = (dia,datos=datosDia()) => m.vistaDia(datos,fecha,dia).resultados.find(v=>v.p.id==='a');
+
+test('AP de martes a domingo: un turno real y tres AP computan cuatro servicios, incluido el domingo',()=>{
+  const semana = m.bloqueVacio(), dias=m.semanas[0];
+  const datos=datosDia({...permisoDia,fecha_inicio:dias[1],fecha_fin:dias[6]});
+  const acumulado=[];
+  dias.forEach((f,i)=>{
+    if ([0,2,3,6].includes(i)) semana[f].turnos.push({...m.nuevoTurno('t','M','EXACTO'),equipos:['52','53']});
+    else if (i!==5) semana[f].turnos.push({...m.nuevoTurno('t','M','EXACTO'),equipos:['58','59']});
+    semana[f]=m.cerrarDia(datos,f,semana,undefined,{t:{inicio:'07:30',fin:'14:30'}});
+    acumulado.push(m.serviciosParciales(datos,semana).get('a'));
+  });
+  assert.deepEqual(acumulado,[1,1,2,3,3,3,4]);
+  assert.deepEqual(dias.filter(f=>semana[f].cierre.noDisfrutados.length),[dias[1],dias[4],dias[5]]);
+  assert.equal(semana[dias[6]].cierre.efectivos[0].personas.length,0);
+  assert.equal(m.objetivo(datos,persona).base,16);
+});
+for (const permiso of [permisoDia,{...permisoDia,tipo:'VA'},{...permisoDia,tipo:'VA',suelta:true,fecha_fin:'2027-01-15'}]) {
+  test(permiso.tipo+' '+permiso.fecha_fin+' · automático según turno, cambio en ambos sentidos y restauración',()=>{
+    const datos=datosDia(permiso),semana=m.bloqueVacio(),dia=semana[fecha];
+    const fila=()=>filaDia(dia,datos);
+    assert.equal(fila().noDisfrutado,true);
+    assert.equal(fila().estado,'Libre');
+    dia.turnos.push(m.nuevoTurno('t','M','SO'));
+    assert.equal(fila().noDisfrutado,false);
+    assert.equal(fila().estado,permiso.tipo);
+    assert.equal(m.serviciosParciales(datos,semana).size,0);
+    m.ajustarDisfrute(dia,fila(),true);
+    assert.equal(fila().ajusteManual,true);
+    assert.equal(fila().noDisfrutado,true);
+    semana[fecha]=m.cerrarDia(datos,fecha,semana);
+    assert.equal(m.serviciosParciales(datos,semana).get('a')||0,0);
+    assert.equal(semana[fecha].cierre.noDisfrutados[0].permiso,permiso.id);
+    const reabierto=m.reabrirDia(structuredClone(semana[fecha]));
+    assert.equal(filaDia(reabierto,datos).noDisfrutado,true);
+    m.ajustarDisfrute(reabierto,filaDia(reabierto,datos),null);
+    assert.equal(filaDia(reabierto,datos).noDisfrutado,false);
+    reabierto.turnos=[];
+    assert.equal(filaDia(reabierto,datos).noDisfrutado,true);
+    m.ajustarDisfrute(reabierto,filaDia(reabierto,datos),false);
+    assert.equal(filaDia(reabierto,datos).noDisfrutado,false);
+    semana[fecha]=m.cerrarDia(datos,fecha,{[fecha]:reabierto});
+    assert.equal(m.serviciosParciales(datos,semana).get('a'),1);
+    assert.equal(semana[fecha].historial.length,3);
+  });
+}
+test('Respeta cierres antiguos y ajustes explícitos sin trasladarlos a otro permiso',()=>{
+  const dia=m.bloqueVacio()[fecha];
+  dia.cierre={efectivos:[],ch:[],noDisfrutados:[],incidencias:{a:{tipo:'AP',id:'p'}}};
+  assert.equal(filaDia(dia).noDisfrutado,false);
+  assert.equal(m.serviciosParciales(datosDia(),{[fecha]:dia}).get('a'),1);
+  const borrador=m.reabrirDia(dia);
+  assert.equal(filaDia(borrador).noDisfrutado,true);
+  borrador.noDisfrutado.a=false;
+  assert.equal(filaDia(borrador).noDisfrutado,false);
+  m.ajustarDisfrute(borrador,filaDia(borrador),false);
+  assert.equal(filaDia(borrador,datosDia({...permisoDia,id:'distinto'})).noDisfrutado,true);
+});
+test('Las VA ordinarias, las anuales y otras situaciones quedan al margen del ajuste',()=>{
+  const dia=m.bloqueVacio()[fecha];
+  for (const permiso of [{tipo:'VA',fecha_fin:'2027-01-15'},{tipo:'VA',suelta:false},{tipo:'AFG'},{tipo:'BJ'},{tipo:'PSS'}]) {
+    const fila=filaDia(dia,datosDia({...permisoDia,...permiso}));
+    assert.equal(fila.revisable,false);
+    assert.equal(fila.estado,permiso.tipo);
+  }
+});
+test('El turno se calcula por persona con EO, dos SO, libre individual y refuerzo',()=>{
+  const dia=m.bloqueVacio()[fecha],t=m.nuevoTurno('t','T','EO');
+  dia.turnos.push(t);
+  t.eo='55';
+  assert.equal(filaDia(dia).noDisfrutado,true);
+  t.refuerzos=['a'];
+  assert.equal(filaDia(dia).noDisfrutado,false);
+  t.refuerzos=[]; t.tipo='2SO';
+  assert.equal(filaDia(dia).noDisfrutado,false);
+  dia.estados.a='Libre';
+  assert.equal(filaDia(dia).noDisfrutado,true);
+  delete dia.estados.a;
+  t.retirados=['a'];
+  assert.equal(filaDia(dia).noDisfrutado,true);
+  t.retirados=[];t.comision=true;
+  assert.equal(filaDia(dia).noDisfrutado,true);
+});
+test('Mando automático y SO manual completo computan el permiso sin incluir al ausente en la dotación',()=>{
+  const dia=m.bloqueVacio()[fecha], datos=datosDia();
+  datos.plantilla.push({...persona,id:'b'},{...persona,id:'c'});
+  const t=m.nuevoTurno('t','M','MANUAL');
+  dia.turnos=[t];t.refuerzos=['b'];
+  assert.equal(filaDia(dia,datos).noDisfrutado,true);
+  t.refuerzos.push('c');
+  assert.equal(filaDia(dia,datos).noDisfrutado,false);
+  datos.plantilla[0]={...persona,so:'EM',equipo:'50'};
+  t.tipo='GO';
+  assert.equal(filaDia(dia,datos).noDisfrutado,false);
+  assert.equal(m.vistaDia(datos,fecha,dia).filas[0].trabajan.length,2);
+});
