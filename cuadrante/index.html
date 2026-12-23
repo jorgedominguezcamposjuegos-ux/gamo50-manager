@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cuadrante de servicios · Gamo 50</title>
+  <link rel="stylesheet" href="./estilos.css">
+  <script defer src="../js/bloques-g50.js"></script>
+  <script defer src="./cuadrante.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="cabecera">
+    <div class="cabecera-interior">
+      <div>
+        <p class="grupo">Gamo 50 · Granada</p>
+        <h1>Cuadrante de servicios</h1>
+        <p id="periodo">Desde el 11/01/27</p>
+      </div>
+      <button type="button" class="boton-claro" id="imprimir">Imprimir cuadrante</button>
+    </div>
+  </header>
+  <div id="acceso" style="padding:1rem;text-align:center"><span id="mensaje">Comprobando acceso…</span> <button id="entrar" hidden>Entrar con Google</button> <button id="salir" hidden>Cerrar sesión</button></div>
+  <main hidden>
+    <nav id="bloques" aria-label="Cambiar bloque">
+      <button id="anterior" type="button" aria-label="Bloque anterior">‹</button>
+      <select id="selector-bloque" aria-label="Bloque de servicios"></select>
+      <button id="siguiente" type="button" aria-label="Bloque siguiente">›</button>
+    </nav>
+    <p id="aviso-calendario" class="alerta" hidden>El calendario de festivos solo está disponible hasta diciembre de 2027.</p>
+    <nav id="semanas" class="vistas" aria-label="Semanas del bloque"></nav>
+    <nav aria-label="Vistas" class="vistas">
+      <button type="button" data-vista="editar" aria-pressed="true">Preparar semana</button>
+      <button type="button" data-vista="compartir" aria-pressed="false">Vista para compartir</button>
+      <button type="button" data-vista="saldos" aria-pressed="false">Control de CH</button>
+    </nav>
+    <p class="estado" id="estado" role="status" aria-live="polite">Conectando…</p>
+    <section id="editor" aria-label="Preparar semana"></section>
+    <section id="cuadrante-publico" aria-label="Cuadrante para compartir" hidden></section>
+    <section id="saldos" aria-label="Control de CH" hidden></section>
+  </main>
+  <dialog id="cierre-real" aria-labelledby="titulo-cierre">
+    <form id="form-cierre">
+      <h2 id="titulo-cierre"></h2>
+      <p class="guia">Indica las horas reales de cada turno trabajado. Si el fin es anterior al inicio, termina al día siguiente.</p>
+      <div id="horas-reales"></div>
+      <p id="error-cierre" role="alert"></p>
+      <div class="acciones"><button type="button" id="cancelar-cierre">Cancelar</button>
+        <button type="submit" class="primario">Confirmar cierre</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

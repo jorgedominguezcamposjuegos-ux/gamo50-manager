@@ -24,6 +24,7 @@
 
   <!-- Firebase SDK (Compat version para evitar problemas CORS local) -->
   <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
 
   <!-- Firebase Config -->
@@ -40,6 +41,7 @@
 
   <!-- Validation functions -->
   <script src="js/permisos-compartidos.js?v=reglas-2027"></script>
+  <script src="js/bloques-g50.js"></script>
   <script src="js/validation.js?v=reglas-2027"></script>
   <script src="js/jszip.min.js"></script>
   <script src="js/control-salida.js?v=reglas-2027"></script>
@@ -51,7 +53,7 @@
     if (window.previsualizacionG50) {
       window.firebaseInitialized = false;
     } else try {
-      console.log('🔥 Iniciando Firebase con config:', firebaseConfig);
+
       firebase.initializeApp(firebaseConfig);
       const db = firebase.firestore();
       window.firebaseDB = db;
@@ -78,7 +80,7 @@
       box-shadow: 0 8px 32px rgba(0,0,0,0.05);
       border: 1px solid rgba(255,255,255,0.2);
     }
-    .custom-tab { font-weight: 600 !important; font-size: 1.1rem !important; text-transform: none !important; }
+    .custom-tab { flex: 1 0 145px !important; font-weight: 600 !important; font-size: 1.1rem !important; text-transform: none !important; }
     .table-header-eo { background-color: #e0f2fe; }
     .loading-container { display: flex; justify-content: center; align-items: center; min-height: 100vh; }
     .block-summary { --block-name-width: 210px; --block-gamo-width: 44px; color: #24334b; }
@@ -541,7 +543,12 @@
     }
 
     function App() {
-      const [tabValue, setTabValue] = React.useState(() => ({ 'resumen-bloque': 3, 'limitar-permisos': 4 }[new URLSearchParams(location.search).get('vista')] ?? 0));
+      React.useEffect(() => {
+        const proteger = e => { if (window.guardandoCuadrante) {e.preventDefault(); e.returnValue = '';} };
+        window.addEventListener('beforeunload',proteger);
+        return () => window.removeEventListener('beforeunload',proteger);
+      }, []);
+      const [tabValue, setTabValue] = React.useState(() => ({ 'cuadrante': 6, 'resumen-bloque': 3, 'limitar-permisos': 4 }[new URLSearchParams(location.search).get('vista')] ?? 0));
       const [data, setData] = React.useState(null);
       const [loading, setLoading] = React.useState(true);
       const [fechaConsultaInicio, setFechaConsultaInicio] = React.useState(new Date().toISOString().split('T')[0]);
@@ -593,38 +600,10 @@
       const [guardandoAnotacionG50, setGuardandoAnotacionG50] = React.useState(false);
 
       // Generar bloques de 28 días
-      const generarBloques = () => {
-        const bloques = [];
-        const bloqueInicio = 325;
-        const fechaInicioBloque325 = new Date(2026, 5, 29); // 29 de junio de 2026 (mes 5 = junio en JS)
-        
-        for (let i = 0; i < 24; i++) {
-          const numBloque = bloqueInicio + i;
-          const diasDesdeInicio = i * 28;
-          const fechaInicio = new Date(fechaInicioBloque325);
-          fechaInicio.setDate(fechaInicio.getDate() + diasDesdeInicio);
-          
-          const fechaFin = new Date(fechaInicio);
-          fechaFin.setDate(fechaFin.getDate() + 27);
-          
-          // Generar fechas en formato YYYY-MM-DD usando zona horaria local
-          const inicioYear = fechaInicio.getFullYear();
-          const inicioMonth = String(fechaInicio.getMonth() + 1).padStart(2, '0');
-          const inicioDay = String(fechaInicio.getDate()).padStart(2, '0');
-          
-          const finYear = fechaFin.getFullYear();
-          const finMonth = String(fechaFin.getMonth() + 1).padStart(2, '0');
-          const finDay = String(fechaFin.getDate()).padStart(2, '0');
-          
-          bloques.push({
-            numero: numBloque,
-            inicio: `${inicioYear}-${inicioMonth}-${inicioDay}`,
-            fin: `${finYear}-${finMonth}-${finDay}`,
-            label: `Bloque ${numBloque} (${formatearFecha(fechaInicio)} - ${formatearFecha(fechaFin)})`
-          });
-        }
-        return bloques;
-      };
+      const generarBloques = () => Array.from({length:24}, (_,i) => {
+        const b = window.BloquesG50.bloque(325+i);
+        return {...b, label: `Bloque ${b.numero} (${formatearFecha(parseDate(b.inicio))} - ${formatearFecha(parseDate(b.fin))})`};
+      });
 
       const bloques = generarBloques();
       const [selectedBloque, setSelectedBloque] = React.useState(325);
@@ -867,6 +846,16 @@
         return window.PermisosSincronizacion.escuchar(window.firebaseDB, permisos => {
           setData(actual => actual ? { ...actual, permisos } : actual);
         }, () => setSnackbar({ open: true, message: 'La sincronización de permisos está interrumpida. Comprueba la conexión antes de gestionar permisos.', severity: 'warning' }));
+      }, [!!data]);
+
+      React.useEffect(() => {
+        if (!data || !window.firebaseInitialized) return;
+        return window.firebaseDB.collection('comisiones').onSnapshot({ includeMetadataChanges: true }, snapshot => {
+          if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+          const lista = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+          setComisiones(lista);
+          setData(actual => actual ? { ...actual, comisiones_servicio:lista } : actual);
+        }, () => setSnackbar({open:true,message:'Se interrumpió la sincronización de comisiones.',severity:'warning'}));
       }, [!!data]);
 
       React.useEffect(() => {
@@ -1686,17 +1675,19 @@
             </Snackbar>
 
             <Paper className="glass-card" sx={{ mb: tabValue === 3 ? 1 : 3 }}>
-              <Tabs value={tabValue} onChange={(e, newValue) => setTabValue(newValue)} centered variant="fullWidth">
+              <Tabs value={tabValue} onChange={(e, newValue) => {if (!window.guardandoCuadrante) setTabValue(newValue); else setSnackbar({open:true,message:"Espera a que se guarde el cuadrante.",severity:"warning"});}} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile>
                 <Tab label="Gestión en Base" className="custom-tab" />
                 <Tab label="Gestión en Comisión de Servicio" className="custom-tab" />
                 <Tab label="Consulta Individual" className="custom-tab" />
                 <Tab label="Resumen Bloque" className="custom-tab" />
                 <Tab label="Limitar permisos" className="custom-tab" />
                 <Tab label="Integrantes G50" className="custom-tab" />
+                <Tab label="Cuadrante de servicios" className="custom-tab" />
               </Tabs>
             </Paper>
 
             {/* TAB 0: GESTION EN BASE */}
+            {tabValue === 6 && <iframe title="Cuadrante de servicios" src="./cuadrante/" style={{display:'block',width:'100%',height:'78vh',border:0,borderRadius:10}} />}
             <TabPanel value={tabValue} index={0}>
               <Grid container spacing={4}>
                 <Grid item xs={12} md={4}>

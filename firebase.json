@@ -20,6 +20,8 @@
       "js/firebase-config.js",
       ".firebase/**",
       "node_modules/**",
+      ".git",
+      ".github/**",
       ".git/**",
       "**/.*",
       "**/node_modules/**",
@@ -28,6 +30,10 @@
       "docs/**",
       "integracion-permisos/**",
       "prototipo-permisos/**"
+    ],
+    "headers": [
+      { "source": "/cuadrante/**", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+      { "source": "/", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
     ],
     "cleanUrls": true
   }

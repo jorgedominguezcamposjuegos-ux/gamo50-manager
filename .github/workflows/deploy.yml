@@ -31,7 +31,7 @@ jobs:
         run: |
           mkdir -p site
           cp index.html data.json site/
-          cp -R js templates solicitar-permiso site/
+          cp -R js cuadrante templates solicitar-permiso site/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
