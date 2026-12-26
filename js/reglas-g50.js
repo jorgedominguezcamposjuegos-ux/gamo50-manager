@@ -54,8 +54,9 @@
       const inicio = clave(comision.fecha_inicio), fin = clave(comision.fecha_fin);
       if ((persona.altaDesde && persona.altaDesde > inicio) ||
           !periodos.some(p => p && cruza(inicio, fin, p.coverageStart, p.coverageEnd))) return false;
-      return aplicaDispensa(persona, comision) || permisos.some(p =>
-        p.personId === persona.id && esAPoVA(p) && cruza(inicio, fin, p.coverageStart, p.coverageEnd));
+      return aplicaDispensa(persona, comision) ||
+        (comision.excluidos_manuales || []).includes(persona.id) || permisos.some(p =>
+        p.personId === persona.id && (esAPoVA(p) || p.type === 'BJ') && cruza(inicio, fin, p.coverageStart, p.coverageEnd));
     });
   }
 

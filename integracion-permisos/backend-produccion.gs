@@ -56,8 +56,9 @@ function estadoGestion(page = 0) {
       const totals = snapshot.split.totals;
       view.received = totals.inbox;
       view.pending = totals.pending;
-      view.pagination = { page, hasNext: (page + 1) * 25 < Math.max(totals.inbox, totals.outbox, totals.batches, totals.incidents) };
+      view.pagination = { page, hasNext: (page + 1) * 25 < Math.max(totals.batches, totals.incidents) };
     }
+    view.outbox = [];
     view.automaticMailEnabled = snapshot.control.correo === true;
     view.automaticReviewEnabled = snapshot.control.automatico === true;
     return { readOnly: true, value: view };
@@ -165,4 +166,25 @@ function cambiarLimitacion(input) {
     store.revision++;
     return { store, limitChange: { id, data, exists: Boolean(old) }, value: data ? { ...data, id } : { id } };
   }, { kind: 'limits' }); });
+}
+
+function gestionarAutorizacion(id, confirmation) {
+  administrador_();
+  if (!modoReal_()) throw Error('Se requiere gestión real.');
+  const result = conBloqueo_(function () {
+    return operacionReal_(function (snapshot, store, now) {
+      if (confirmation && !snapshot.control.correo) throw Error('Correo pausado. Actívalo antes de confirmar.');
+      return PermisosProduccion.resolver(snapshot, store, now, id, confirmation);
+    }, {kind:'decision'});
+  });
+  if (!confirmation) return result;
+  try {
+    enviarPendientesReales_();
+    result.delivery = conBloqueo_(function () {
+      return operacionReal_(function (_, store) {
+        return {readOnly:true, value:store.outbox.messages.find(v=>v.id===result.mailId)?.status || 'pending'};
+      }, {kind:'delivery',id:result.mailId});
+    });
+  } catch (_) { result.delivery = 'uncertain'; }
+  return result;
 }

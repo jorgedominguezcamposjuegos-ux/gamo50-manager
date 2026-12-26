@@ -110,13 +110,93 @@
     comprobar(s, !snapshot.split);
     return { store: s, operations, batch, duplicate: false };
   }
+  function porMinuta(e) {
+    return e?.code === 'MINUTA_COMISION' || /^La petición afecta a la comisión de tu grupo/.test(e?.reason || '');
+  }
+  function resolver(snapshot, s, now, id, confirmation) {
+    const state = estado(snapshot, s, now);
+    const mail = s.inbox.find(v => v.id === id);
+    const history = s.history.filter(e => e.messageId === id);
+    const last = history.at(-1);
+    if (!mail || !['waiting','rejected'].includes(last?.status) || !last.reference) throw Error('Petición ya resuelta o incompleta. Actualiza el panel.');
+    const fields = m.leerCorreo(mail.body);
+    const request = state.requests.find(v => v.reference === last.reference);
+    const original = state.permits.find(v => v.reference === last.reference);
+    const person = state.people.find(v => v.id === last.personId);
+    if (!person || !request || request.personId !== person.id || fields.reference && fields.reference !== last.reference ||
+        request.pending && request.pending.messageId !== id && fields.action !== 'CANCELAR' ||
+        ['cancelled','expired'].includes(request.status)) throw Error('Solicitud sustituida o cerrada. Actualiza la gestión.');
+    const same = s.history.filter(e => e.reference === last.reference && e.personId === person.id);
+    if (same.at(-1).messageId !== id || s.inbox.some(v => v.id !== id && v.receivedAt >= mail.receivedAt && m.leerCorreo(v.body).reference === last.reference && !s.processed.includes(v.id))) throw Error('Hay otra actuación sobre esta referencia. Revisa la más reciente.');
+    if (original && (original.origin !== 'email' || original.personId !== person.id) ||
+        fields.action === 'SOLICITAR' && (original || request.status === 'granted') ||
+        !original && (request.status === 'granted' || fields.action !== 'SOLICITAR' && !request.pending)) throw Error('El permiso original ha cambiado o ya no existe.');
+    const cancel = fields.action === 'CANCELAR';
+    const candidate = m.preparar(fields, mail, state);
+    const target = original || request.pending;
+    if (candidate.personId !== person.id || cancel && !target) throw Error('Faltan datos del permiso original.');
+    const period = cancel ? target : candidate;
+    const today = m.partesPeninsula(now).fecha;
+    if (period.start <= today || target && target.start <= today) throw Error('El periodo ya ha comenzado. Revisa las fechas en la aplicación.');
+    const limit = cancel ? null : m.resultadoLimitacion(candidate, state.limitaciones);
+    const rule = cancel ? null : m.evaluar(candidate, state, original);
+    const warnings = [last.reason, m.resultadoMinuta(state,person,[target,candidate])?.reason, limit?.reason, rule?.kind !== 'granted' && rule?.reason].filter(Boolean);
+    const blocked = rule?.kind === 'rejected' ? rule.reason : '';
+    const action = cancel ? 'Autorizar cancelación' : fields.action === 'MODIFICAR' ? 'Autorizar modificación' : 'Autorizar manualmente';
+    const describe = p => p.type + ' · ' + p.segments.map(v => m.formato(v.start) + ' al ' + m.formato(v.end) + ' (cargo ' + v.exercise + ')').join(' / ');
+    const description = [person.nombre + ' · Gamo ' + person.indicativo + ' · ' + last.reference,
+      target && fields.action === 'MODIFICAR' ? 'Actual: ' + describe(target) : '',
+      action + ' · ' + describe(period), ...new Set(warnings)].filter(Boolean).join('\n');
+    const version = JSON.stringify([id, last.at, description, original || null, request.pending?.messageId || '', !!limit, blocked]);
+    if (!confirmation) return {readOnly:true, value:{action,description,version,blocked,exception:!!limit}};
+    if (blocked) throw Error(blocked);
+    if (confirmation.version !== version) throw Error('Han cambiado los datos. Vuelve a revisar la petición.');
+    if (limit && confirmation.exception !== true) throw Error('Confirma expresamente la excepción individual.');
+    const reason = String(confirmation.reason || '').trim();
+    if (!reason || reason.length > 500) throw Error('Indica el motivo de la autorización (máximo 500 caracteres).');
+    const store = clone(s);
+    const entry = store.requests.find(v => v.reference === last.reference);
+    entry.pending = null;
+    entry.status = cancel ? 'cancelled' : 'granted';
+    const status = cancel ? 'cancelled' : original ? 'modified' : 'granted';
+    const operations = [];
+    if (!cancel || original) {
+      const permitId = original?.id || 'permiso-' + last.reference;
+      if (!original && snapshot.permisos.some(v => v.id === permitId)) throw Error('Ya existe un permiso con esa identificación.');
+      operations.push({id:permitId,action:cancel?'eliminar':original?'modificar':'crear',
+        ...(original ? {expectedRevision:snapshot.permisos.find(v=>v.id===permitId).data.revision_g50 || 0} : {}),
+        ...(cancel ? {} : {data:f.crear(candidate,{origin:'email',reference:last.reference,exception:!!limit || rule?.kind==='waiting' || porMinuta(last)})})});
+    }
+    const event = {at:now, messageId:id, to:mail.from, personId:person.id, reference:last.reference, status, manual:true,
+      reason:cancel?'Cancelación aceptada por autorización manual.':original?'Modificación concedida por autorización manual.':'Solicitud concedida por autorización manual.',
+      manualReason:reason, priorReason:last.reason, exception:!!limit, requestDetails:{...detalle(mail,state),type:period.type,segments:period.segments}, preview:m.preview(period), details:[]};
+    event.response = m.mensajeRespuesta(event);
+    // El almacén dividido añade solo eventos nuevos tras el último índice confirmado.
+    if (snapshot.split) store.history = [];
+    store.history.push(event);
+    store.revision++;
+    const batch = {id:'autorizacion-'+store.revision,at:now,mode:'production',counts:{[status]:1},waiting:store.requests.filter(r=>r.pending?.queued).length,events:1,emails:1};
+    store.batches.push(batch);
+    store.outbox = b.agregar(store.outbox,store.installation,batch,[event],{...batch,to:'eomagamo50@gmail.com'});
+    return {store,operations,value:{message:event.reason,mailId:batch.id+':respuesta:0'}};
+  }
   function gestion(snapshot, s, now) {
     const state = estado(snapshot, s, now), processed = new Set(s.processed);
+    const latest = new Map(s.history.map(e => [e.messageId,e]));
+    const lastRef = new Map(s.history.filter(e=>e.reference && e.personId).map(e=>[e.reference,e.messageId]));
+    const active = new Set(s.requests.filter(r=>r.pending).map(r=>r.pending.messageId));
+    const originals = new Map();
+    for (const mail of s.inbox) {
+      const ref = latest.get(mail.id)?.reference;
+      if (ref && m.leerCorreo(mail.body).action === 'SOLICITAR') originals.set(ref,mail);
+    }
     return { mode: 'production', totalPermits: snapshot.permisos.length, isolatedCount: snapshot.permisos.length - state.permits.length, received: s.inbox.length, pending: s.inbox.filter(v => !processed.has(v.id)).length,
       counterSince: state.config.inicioContadores,
-      inbox: s.inbox.map(mail => { const fields = m.leerCorreo(mail.body), event = [...s.history].reverse().find(e => e.messageId === mail.id); let info = event?.requestDetails || detalle(mail, state); if (!info.type && fields.reference) { const originalMail = s.inbox.find(v => s.history.some(e => e.messageId === v.id && e.reference === fields.reference) && m.leerCorreo(v.body).type); if (originalMail) info = { ...detalle(originalMail, state), action: fields.action }; } return { ...info, id: mail.id, from: mail.from, name: fields.nombre, action: fields.action, receivedAt: mail.receivedAt, status: event?.status || 'received', reason: event?.reason || 'Pendiente de revisión', reference: event?.reference || fields.reference || null }; }),
+      inbox: s.inbox.map(mail => { const fields = m.leerCorreo(mail.body), event = latest.get(mail.id); let info = event?.requestDetails || detalle(mail, state); if (!info.type && fields.reference) { const originalMail = originals.get(fields.reference); if (originalMail) info = { ...detalle(originalMail, state), action: fields.action }; } return { ...info, manual:!!event?.manual, manualReason:event?.manualReason || '', minute:porMinuta(event),
+        actionable:!!event?.reference && lastRef.get(event.reference) === mail.id && ['waiting','rejected'].includes(event.status),
+        superseded:event?.status==='waiting' && !active.has(mail.id), id: mail.id, from: mail.from, name: fields.nombre, action: fields.action, receivedAt: mail.receivedAt, status: event?.status || 'received', reason: event?.reason || 'Pendiente de revisión', reference: event?.reference || fields.reference || null }; }),
       people: state.people, permits: state.permits, counters: m.contadores(state), waiting: s.requests.filter(v => v.pending), batches: s.batches, outbox: s.outbox.messages, incidents: s.incidents };
   }
-  const api = { crear, comprobar, estado, publico, recibir, revisar, gestion };
+  const api = { resolver, crear, comprobar, estado, publico, recibir, revisar, gestion };
   if (node) module.exports = api; else root.PermisosProduccion = api;
 })(typeof globalThis === 'undefined' ? this : globalThis);

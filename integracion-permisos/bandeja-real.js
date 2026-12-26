@@ -30,7 +30,7 @@
       if (e.reference && !/^G50-\d{5,}$/.test(e.reference)) throw new Error('Referencia de respuesta no válida.');
       const id = `${batch.id}:respuesta:${i}`;
       const message = { id, batch: batch.id, sourceMessage: e.messageId, at: batch.at, to: email(e.to), status: 'pending', kind: 'response', reference: e.reference || null,
-        subject: `[G50] ${e.reference || 'Solicitud'} · ${statuses[e.status]}`, body: e.code === 'LIMITACION_MANUAL' ? e.response : e.response.replaceAll('por correo', 'mediante el formulario').replaceAll('Envía un correo nuevo', 'Envía una solicitud nueva mediante el formulario') };
+        subject: `[G50] ${e.reference || 'Solicitud'} · ${e.manual ? e.reason : e.code === 'MINUTA_COMISION' ? 'Tramitación por minuta' : statuses[e.status]}`, body: e.code === 'LIMITACION_MANUAL' ? e.response : e.response.replaceAll('por correo', 'mediante el formulario').replaceAll('Envía un correo nuevo', 'Envía una solicitud nueva mediante el formulario') };
       if (/[\r\n]/.test(message.subject) || (e.code !== 'LIMITACION_MANUAL' && /SIMULACI[ÓO]N|NO ES UN PERMISO REAL|PRUEBA G50/.test(message.body))) throw new Error('Contenido incompatible con una respuesta real.');
       const existing = store.messages.find(m => m.id === id);
       if (existing) {

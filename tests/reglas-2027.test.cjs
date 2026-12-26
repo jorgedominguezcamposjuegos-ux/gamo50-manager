@@ -79,3 +79,15 @@ test('los avisos familiares indican el plazo de cuatro semanas y los días hábi
   assert.match(reglas.avisoFamiliar(form, cal), /cuatro semanas/);
   assert.match(reglas.avisoFamiliar(form, cal), /10 días hábiles.*3/);
 });
+
+test('Baja médica y exclusión individual remiten a minuta incluso si el AP es posterior a la baja',()=>{
+  const state=escenarios.base();
+  const comision={fecha_inicio:'2027-02-07',fecha_fin:'2027-02-15'};
+  state.comisiones=[comision];
+  state.permits=[{id:'baja',type:'BJ',personId:'p1-51',coverageStart:'2027-02-07',coverageEnd:'2027-02-07'}];
+  const mail=escenarios.solicitud(state,'p1-51',{start:'2027-02-10',end:'2027-02-10'});
+  const response=motor.revisar(state,[mail],escenarios.ahora).events[0];
+  assert.equal(response.code,'MINUTA_COMISION');
+  assert.match(response.response,/TRAMITACIÓN POR MINUTA/);
+  assert.equal(reglas.comisionPorMinuta({id:'otro'},[comision],state.permits,[{coverageStart:'2027-02-10',coverageEnd:'2027-02-10'}]),undefined);
+});

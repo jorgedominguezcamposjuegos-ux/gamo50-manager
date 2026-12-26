@@ -51,7 +51,7 @@ function google(now = stamp) {
       next.privateStore = clone(plan.privateStore); next.control = { ...next.control, ...plan.controlChanges, version: plan.nextVersion }; snapshot = next;
     }
   }; } };
-  return { c: context, sent, properties, snapshot: () => clone(snapshot), saldo: data => { snapshot.saldo = data; }, failCommit: v => { failCommit = v; }, failMail: v => { failMail = v; }, quota: n => { quota = n; }, conflict: () => { conflict = true; }, control: patch => Object.assign(snapshot.control, patch) };
+  return { c: context, sent, properties, snapshot: () => clone(snapshot), comision: data => { snapshot.comisiones=[{id:"com1",data}]; }, saldo: data => { snapshot.saldo = data; }, failCommit: v => { failCommit = v; }, failMail: v => { failMail = v; }, quota: n => { quota = n; }, conflict: () => { conflict = true; }, control: patch => Object.assign(snapshot.control, patch) };
 }
 const input = { key: 'envio-ficticio-00000001', personId: 'p1-51', email: 'persona@ejemplo.invalid', action: 'SOLICITAR', type: 'AP', segments: [{ exercise: 2027, start: '2027-02-08', end: '2027-02-08' }] };
 test('El incremento de AP entra en vigor a medianoche peninsular y no cambia las VA', () => {
@@ -168,4 +168,74 @@ test('Gestión privada guarda una limitación y la siguiente revisión envía el
   assert(g.sent.some(mail => mail.to === input.email && mail.body.includes(limit.reason)));
   g.c.cambiarLimitacion({ action: 'retirar', id: saved.id, previousVersion: saved.version });
   assert.equal(g.c.consultarLimitaciones().limits.length, 0);
+});
+
+test('Autorización individual con limitación, correo y protección ante repetición',()=>{
+  const g=google();
+  g.c.cambiarLimitacion({action:'guardar',id:'',start:'2027-02-08',end:'2027-02-08',personIds:[input.personId],reason:'Operativo'});
+  g.c.registrarSolicitud(input);
+  g.c.revisarReal_('21');
+  const id=g.snapshot().privateStore.inbox[0].id;
+  const review=g.c.gestionarAutorizacion(id,null);
+  assert.equal(review.exception,true);
+  const data={version:review.version,reason:'Autorizado por el mando',exception:true};
+  assert.throws(()=>g.c.gestionarAutorizacion(id,{...data,exception:false}),/excepción/);
+  const result=g.c.gestionarAutorizacion(id,data);
+  assert.equal(result.delivery,'sent');
+  assert.equal(g.snapshot().permisos.length,1);
+  assert.match(g.sent[2].body,/autorización manual/);
+  assert.equal(g.c.estadoGestion().inbox[0].manual,true);
+  assert.throws(()=>g.c.gestionarAutorizacion(id,data),/resuelta/);
+  assert.equal(g.sent.length,4);
+});
+
+test('Minuta por exclusión, alta, cambio y cancelación solo al confirmar',()=>{
+  const g=google();
+  g.comision({fecha_inicio:"2027-02-07",fecha_fin:"2027-02-15",excluidos_manuales:[input.personId]});
+  const confirm=(key)=>{
+    const id=g.snapshot().privateStore.inbox.at(-1).id;
+    const review=g.c.gestionarAutorizacion(id,null);
+    assert.match(review.description,/minuta/);
+    g.c.gestionarAutorizacion(id,{version:review.version,reason:key});
+  };
+  g.c.registrarSolicitud(input);
+  g.c.revisarReal_('a');
+  confirm('alta');
+  const reference=g.snapshot().privateStore.requests[0].reference;
+  const start='2027-02-09';
+  g.c.registrarSolicitud({...input,reference,action:'MODIFICAR',key:'envio-ficticio-00000002',segments:[{start,end:start,exercise:2027}]});
+  g.c.revisarReal_('b');
+  assert.equal(g.snapshot().permisos[0].data.fecha_inicio,'2027-02-08');
+  confirm('cambio');
+  assert.equal(g.snapshot().permisos[0].data.fecha_inicio,start);
+  g.c.registrarSolicitud({key:'envio-ficticio-00000003',personId:input.personId,email:input.email,action:'CANCELAR',reference});
+  g.c.revisarReal_('c');
+  assert.equal(g.snapshot().permisos.length,1);
+  confirm('cancelación');
+  assert.equal(g.snapshot().permisos.length,0);
+});
+
+test('Baja médica, minuta y registro dividido conservan el historial al autorizar',()=>{
+  const g=google();
+  g.comision({fecha_inicio:'2027-02-05',fecha_fin:'2027-02-10'});
+  g.c.registrarSolicitud(input);
+  const snap=g.snapshot();
+  snap.permisos.push({id:'baja',data:{policia_id:input.personId,tipo:'BJ',fecha_inicio:'2027-02-05',fecha_fin:'2027-02-06'}});
+  const store=real.revisar(snap,snap.privateStore,stamp,'test-baja').store;
+  const panel=real.gestion(snap,store,stamp);
+  assert.equal(panel.inbox[0].minute,true);
+  assert.equal(panel.inbox[0].actionable,true);
+  assert.match(store.outbox.messages[0].subject,/minuta/);
+  const storage=require('./almacen-permisos.js');
+  const first=storage.plan(store);
+  const records=Object.fromEntries(storage.kinds.map(k=>[k,first.changes.filter(x=>x.kind===k).map(x=>x.row)]));
+  snap.split=first.meta;
+  const id=store.inbox[0].id;
+  const review=real.resolver(snap,store,stamp,id,null).value;
+  const result=real.resolver(snap,store,stamp,id,{version:review.version,reason:'Minuta autorizada'});
+  const changes=storage.plan(result.store,records,first.meta).changes;
+  assert.deepEqual(changes.filter(x=>x.kind==='history').map(x=>x.row.id),['2']);
+  assert.equal(changes.filter(x=>x.kind==='outbox').length,2);
+  assert.equal(changes.filter(x=>x.kind==='inbox').length,0);
+  assert.equal(result.operations.length,1);
 });

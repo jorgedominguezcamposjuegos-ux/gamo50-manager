@@ -98,20 +98,17 @@
           loaded.outbox.sort((a, b) => a.at.localeCompare(b.at));
           loaded.outbox = loaded.outbox.slice(0, 20);
         }
-      } else if (read.kind === 'panel') {
-        const limit = 25, offset = read.page * limit;
-        active('inbox');
-        active('requests');
-        for (const kind of ['inbox', 'outbox', 'batches', 'incidents']) {
-          const page = scan(kind, { orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], offset, limit });
-          for (const row of page.reverse()) add(kind, row);
-        }
-        references();
-        const ids = loaded.inbox.map(v => v.id);
-        for (let i = 0; i < ids.length; i += 25) {
-          for (const row of scan('history', { where: field('mail', 'IN', ids.slice(i, i + 25)) })) add('history', row);
+      } else if (read.kind === 'decision' || read.kind === 'panel') {
+        for (const kind of ['inbox', 'requests', 'history']) {
+          loaded[kind] = scan(kind, {});
         }
         loaded.history.sort((a, b) => a.index - b.index);
+        if (read.kind === 'panel') {
+        const limit = 25, offset = read.page * limit;
+          for (const kind of ['batches', 'incidents']) {
+            loaded[kind] = scan(kind, { orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], offset, limit }).reverse();
+          }
+        }
       }
       return { store: storage.hydrate(meta, loaded), loaded };
     }
@@ -152,10 +149,10 @@
               const result = request('GET', path);
               snapshot.saldo = result.status === 404 ? null : document(checked(result), privatePath + '/saldos_2027').data;
             }
-            if (read.kind === 'review') {
-              snapshot.comisiones = query('comisiones', ['fecha_inicio', 'fecha_fin', 'con_alojamiento']);
+            if (['review', 'decision'].includes(read.kind)) {
+              snapshot.comisiones = query('comisiones', ['fecha_inicio', 'fecha_fin', 'con_alojamiento', 'excluidos_manuales']);
             }
-            if (['review', 'limits'].includes(read.kind)) {
+            if (['review', 'decision', 'limits'].includes(read.kind)) {
               snapshot.limitaciones = query('limitaciones_ap_va', ['start', 'end', 'personIds', 'reason', 'version'], privatePath);
             }
             const privateDoc = call('GET', `${documents}/permisos_automaticos/estado?transaction=${encodeURIComponent(transaction)}`);

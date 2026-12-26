@@ -299,7 +299,7 @@
   }
   function mensajeRespuesta(event) {
     const labels = { granted: 'CONCEDIDA', modified: 'MODIFICACIÓN CONCEDIDA', waiting: 'EN LISTA DE ESPERA', rejected: 'RECHAZADA', incomplete: 'DATOS POR CORREGIR', cancelled: 'CANCELADA', expired: 'CADUCADA' };
-    const lines = [`${labels[event.status] || event.status} · ${event.reference || 'Sin referencia'}`, event.reason];
+    const lines = [`${event.code === 'MINUTA_COMISION' ? 'TRAMITACIÓN POR MINUTA' : labels[event.status] || event.status} · ${event.reference || 'Sin referencia'}`, event.reason];
     if (event.preview) {
       const p = event.preview;
       lines.push(`Permiso: ${p.type} · ${formato(p.start)} al ${formato(p.end)}`, `Cobertura: ${formato(p.coverageStart)} al ${formato(p.coverageEnd)}`);
@@ -360,7 +360,7 @@
         state.permits = state.permits.filter(p => p.reference !== request.reference);
         request.pending = null; request.status = 'cancelled';
         notify({ messageId: mail.id, to: mail.from, personId: person.id, reference: request.reference, status: 'cancelled', reason: 'Cancelada la solicitud o permiso y todas sus modificaciones pendientes. Los contadores se han recalculado.' });
-      } catch (error) { notify({ messageId: mail.id, to: mail.from, personId: person.id, status: 'rejected', reference: fields.reference, reason: error.message, details: [] }); }
+      } catch (error) { notify({ messageId: mail.id, to: mail.from, personId: person.id, status: 'rejected', code: error.code || '', reference: fields.reference, reason: error.message, details: [] }); }
     }
     for (const input of accepted.filter(x => x.fields.action !== 'CANCELAR')) {
       const { mail, fields, person } = input;
@@ -376,7 +376,7 @@
           if (request.pending && instante(request.pending.receivedAt) > instante(mail.receivedAt)) fallo('ANTIGUA', 'Ya existe una modificación posterior a este correo.');
           request.pending = candidate; // Solo la última propuesta pendiente.
         }
-      } catch (error) { notify({ messageId: mail.id, to: mail.from, personId: person.id, reference: ref, status: error.code === 'DATOS' ? 'incomplete' : 'rejected', modification: fields.action === 'MODIFICAR' && state.permits.some(p => p.reference === ref), reason: error.message, details: error.details || [] }); }
+      } catch (error) { notify({ messageId: mail.id, to: mail.from, personId: person.id, reference: ref, code: error.code || '', status: error.code === 'DATOS' ? 'incomplete' : 'rejected', modification: fields.action === 'MODIFICAR' && state.permits.some(p => p.reference === ref), reason: error.message, details: error.details || [] }); }
     }
     const queue = state.requests.filter(r => r.pending).sort((a, b) => instante(a.pending.receivedAt) - instante(b.pending.receivedAt));
     for (const request of queue) {
@@ -418,7 +418,7 @@
     const summary = { to: 'eomagamo50@gmail.com', at: now, counts: Object.fromEntries(['granted', 'modified', 'waiting', 'rejected', 'incomplete', 'cancelled', 'expired'].map(status => [status, events.filter(e => e.status === status).length])), waiting: state.requests.filter(r => r.pending?.queued).length, emails: events.length, skipped: skipped.length };
     return { state, events, skipped, counters: counts, summary };
   }
-  const api = { validarLimitacion, resultadoLimitacion, crearEstado, leerCorreo, preparar, prepararManual, evaluar, revisar, contadores, fechas, sumarDias, formato, dia, dosMeses, partesPeninsula, horaPeninsula, normalizar, preview };
+  const api = { mensajeRespuesta, resultadoMinuta, validarLimitacion, resultadoLimitacion, crearEstado, leerCorreo, preparar, prepararManual, evaluar, revisar, contadores, fechas, sumarDias, formato, dia, dosMeses, partesPeninsula, horaPeninsula, normalizar, preview };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PermisosSim = api;
 })(typeof globalThis === 'undefined' ? this : globalThis);
