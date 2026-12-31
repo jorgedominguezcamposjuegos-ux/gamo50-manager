@@ -160,3 +160,14 @@ td.servicios-bloque { background: #f3f7fb; }
 .ajuste-permiso input { margin:0; accent-color:var(--azul); }
 .ajuste-permiso small { color:#435d76; font-size:.76rem; }
 .ajuste-permiso button { font-size:.78rem; padding:3px 6px; }
+
+#esperas-dia {font-size:.84rem;margin:10px 0;padding:8px 12px}
+#esperas-dia.con-espera,#opciones-parcial {background:#fff7e6;border:1px solid #ffc270;border-radius:10px;padding:12px;color:#763600}
+#editor .marca-espera {display:block;background:#ffedd2;color:#8b3900;border:1px solid #ffbd71;font-size:.78rem;border-radius:6px;margin-top:4px;padding:4px 7px;white-space:normal}
+#decision-espera {width:min(640px,95vw);max-height:88vh;overflow:auto;padding:16px}
+#decision-espera table {width:100%;min-width:0;font-size:.84rem;white-space:normal}
+#decision-espera :is(td,th) {padding:7px 3px;white-space:normal;text-align:left}
+#decision-espera label {display:flex;align-items:center;gap:4px}
+#decision-espera select {width:100%;margin:10px 0}
+#decision-espera .deficit {color:#b32219;font-weight:700}
+@media print {#decision-espera,#esperas-dia,.marca-espera {display:none!important}}

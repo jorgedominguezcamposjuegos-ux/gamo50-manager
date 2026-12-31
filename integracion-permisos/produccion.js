@@ -197,6 +197,101 @@
         superseded:event?.status==='waiting' && !active.has(mail.id), id: mail.id, from: mail.from, name: fields.nombre, action: fields.action, receivedAt: mail.receivedAt, status: event?.status || 'received', reason: event?.reason || 'Pendiente de revisión', reference: event?.reference || fields.reference || null }; }),
       people: state.people, permits: state.permits, counters: m.contadores(state), waiting: s.requests.filter(v => v.pending), batches: s.batches, outbox: s.outbox.messages, incidents: s.incidents };
   }
-  const api = { resolver, crear, comprobar, estado, publico, recibir, revisar, gestion };
+  // La consulta pública solo proyecta los datos necesarios para preparar turnos.
+  function esperas(snapshot,s,now) {
+    const state=estado(snapshot,s,now);
+    const today=m.partesPeninsula(now).fecha;
+    return s.requests.filter(r=>r.pending?.queued && r.pending.start>today).map(r=>{
+      const c=r.pending, person=state.people.find(p=>p.id===r.personId);
+      const original=state.permits.find(p=>p.reference===r.reference);
+      const days=m.fechas(c.start,c.end).map(date=>{
+        const ids=new Set(state.permits.filter(p=>p.personId!==r.personId && ['AP','VA'].includes(p.type) &&
+          !p.annualVacation && p.coverageStart<=date && p.coverageEnd>=date).map(p=>p.personId));
+        const count=state.people.filter(p=>ids.has(p.id)&&p.so===person.so&&p.funcion!=='JSO').length;
+        return {date,count,exercise:c.segments.find(v=>v.start<=date&&v.end>=date).exercise};
+      });
+      const avisos=m.evaluar(c,state,original);
+      return {ref:r.reference,personId:r.personId,type:c.type,loose:!!c.looseVacation,days,
+        version:snapshot.control.version, modification:!!original || c.action==='MODIFICAR',
+        end:c.coverageEnd, warnings:avisos.kind==='waiting'?avisos.details:[]};
+    });
+  }
+
+  function decidirEspera(snapshot,s,now,input) {
+    const r=s.requests.find(x=>x.reference===input.ref);
+    const c=r?.pending;
+    if (!c?.queued || !['AP','VA'].includes(c.type) || input.version!==snapshot.control.version ||
+        c.start<=m.partesPeninsula(now).fecha) throw Error('La espera ha cambiado o ha caducado. Actualiza el cuadrante.');
+    const id=c.messageId;
+    if (s.history.filter(e=>e.messageId===id).at(-1)?.status!=='waiting') throw Error('La solicitud ya está resuelta.');
+    const state=estado(snapshot,s,now), original=state.permits.find(p=>p.reference===r.reference);
+    const person=state.people.find(p=>p.id===r.personId);
+    if (m.resultadoMinuta(state,person,[original,c]) || m.resultadoLimitacion(c,state.limitaciones))
+      throw Error('Hay una comisión o limitación. Revisa la solicitud en gestión.');
+    const preview=resolver(snapshot,s,now,id,null).value;
+    if (input.action==='grant') {
+      return resolver(snapshot,s,now,id,{version:preview.version,reason:'Autorización manual desde el cuadrante.'});
+    }
+    const partial=input.action==='partial';
+    if (!partial && input.action!=='deny') throw Error('Acción no válida.');
+    const store=clone(s), entry=store.requests.find(x=>x.reference===input.ref);
+    entry.pending=null;
+    entry.status=original?'granted':partial?'cancelled':'rejected';
+    if(snapshot.split) store.history=[];
+    const operations=[], lines=[], extra=[];
+    const all=m.fechas(c.start,c.end);
+    if(partial) {
+      if(original || c.action!=='SOLICITAR') throw Error('Las modificaciones se resuelven completas para proteger el permiso original.');
+      if(input.consent!==true || typeof input.keep!=='boolean' || !Array.isArray(input.days) ||
+        !input.days.length || input.days.length>=all.length || new Set(input.days).size!==input.days.length ||
+        input.days.some(d=>!all.includes(d))) throw Error('Comprueba los días y confirma la conformidad del interesado.');
+      const runs=[];
+      for(const date of all) {
+        const grant=input.days.includes(date);
+        if(runs.at(-1)?.grant!==grant) runs.push({grant,start:date});
+        runs.at(-1).end=date;
+      }
+      for(const run of runs) {
+        const range=m.formato(run.start)+' al '+m.formato(run.end);
+        if(!run.grant&&!input.keep) {lines.push('Sin efecto: '+range);continue;}
+        if(c.type==='VA'&&!c.looseVacation&&run.start===run.end) throw Error('No se puede convertir una VA ordinaria en VA suelta al dividirla.');
+        const segments=c.segments.filter(v=>v.start<=run.end&&v.end>=run.start).map(v=>({
+          exercise:v.exercise,start:v.start<run.start?run.start:v.start,end:v.end>run.end?run.end:v.end}));
+        const ref='G50-'+String(store.sequence++).padStart(5,'0');
+        const mid='tramo-'+ref;
+        const body=['Acción: SOLICITAR','Nombre y apellidos: '+person.nombre,'Indicativo: '+person.indicativo,'Tipo de permiso: '+c.type];
+        if(c.type==='VA') body.push('Contabilización como días sueltos de VA: '+(c.looseVacation?'Sí':'No'));
+        segments.forEach((v,i)=>body.push('Tramo '+(i+1)+':','Ejercicio de cargo: '+v.exercise,'Fecha de inicio: '+m.formato(v.start),'Fecha de fin: '+m.formato(v.end)));
+        const mail={id:mid,from:c.from,receivedAt:c.receivedAt,source:'formulario',body:body.join('\n')};
+        const part=m.preparar(m.leerCorreo(mail.body),mail,state);
+        if(part.coverageEnd>run.end && run.end!==c.end) throw Error('La cobertura de VA incluye días del tramo siguiente. Revisa la selección.');
+        const check=m.evaluar(part,state);
+        if(check.kind==='rejected') throw Error(check.reason);
+        store.inbox.push(mail); store.processed.push(mid);
+        store.requests.push({reference:ref,personId:r.personId,status:run.grant?'granted':'waiting',pending:run.grant?null:{...part,queued:true}});
+        if(run.grant) {
+          operations.push({id:'permiso-'+ref,action:'crear',data:f.crear(part,{origin:'email',reference:ref,exception:true})});
+          state.permits.push({...part,id:'permiso-'+ref,reference:ref,origin:'email'});
+        }
+        const label=run.grant?'Concedido':'En espera con prioridad original';
+        lines.push(label+': '+range+' · '+ref);
+        extra.push({at:now,messageId:mid,to:c.from,personId:r.personId,reference:ref,status:run.grant?'granted':'waiting',
+          manual:true,reason:label+' · Tramo de '+r.reference,preview:m.preview(part),requestDetails:detalle(mail,state)});
+      }
+    }
+    const reason=partial?'Concesión parcial por autorización manual.':'Solicitud denegada manualmente por necesidades del servicio.';
+    const event={at:now,messageId:id,to:c.from,personId:r.personId,reference:r.reference,status:partial?'granted':'rejected',
+      manual:true,reason,manualReason:partial?'Conformidad del interesado confirmada. '+lines.join(' · '):reason,
+      preview:m.preview(c),requestDetails:detalle(s.inbox.find(v=>v.id===id),state),
+      response:[r.reference+' · '+c.type+' · '+m.formato(c.start)+' al '+m.formato(c.end),reason,
+        ...(partial?['Conforme a lo acordado contigo, la solicitud original queda cerrada.',...lines,'Usa la referencia de cada tramo para modificarlo o cancelarlo.']:original?['Tu permiso original sigue vigente.']:[])].join('\n')};
+    store.history.push(event,...extra);
+    store.revision++;
+    const batch={id:'cuadrante-'+store.revision,at:now,mode:'production',counts:{[event.status]:1},waiting:store.requests.filter(v=>v.pending?.queued).length,events:1,emails:1};
+    store.batches.push(batch);
+    store.outbox=b.agregar(store.outbox,store.installation,batch,[event],{...batch,to:'eomagamo50@gmail.com'});
+    return {store,operations,value:{message:reason,mailId:batch.id+':respuesta:0'}};
+  }
+  const api = { esperas, decidirEspera, resolver, crear, comprobar, estado, publico, recibir, revisar, gestion };
   if (node) module.exports = api; else root.PermisosProduccion = api;
 })(typeof globalThis === 'undefined' ? this : globalThis);

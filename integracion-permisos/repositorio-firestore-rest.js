@@ -85,6 +85,8 @@
         if (/^[A-Za-z0-9-]{16,80}$/.test(read.key || '')) get('receipts', read.key);
         const since = new Date(Date.parse(read.now) - 3600000).toISOString();
         for (const row of scan('inbox', { where: field('at', 'GREATER_THAN', since), limit: 60 })) add('inbox', row);
+      } else if (read.kind === 'esperas') {
+        active('requests');
       } else if (read.kind === 'review') {
         get('batches', read.id);
         active('inbox');

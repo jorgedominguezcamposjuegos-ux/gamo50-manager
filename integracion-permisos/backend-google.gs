@@ -27,7 +27,7 @@ function doGet(e) {
   return page.evaluate().setTitle(modoReal_() ? (management ? 'G50 · Gestión privada de permisos' : 'G50 · Solicitud de permisos') : (management ? 'G50 · Gestión privada de pruebas' : 'G50 · Solicitud de prueba')).addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 // Transporte para el formulario alojado en G50. Reutiliza exclusivamente las
-// funciones públicas existentes; nunca expone gestión, cola o credenciales.
+// funciones públicas existentes; el cuadrante solo recibe una vista reducida de las esperas.
 function respuestaPublica_(work) {
   let response;
   try { response = { ok: true, data: work() }; }
@@ -38,11 +38,12 @@ function doPost(e) {
   return respuestaPublica_(function () {
     if (e?.parameter?.api === 'comprobar') return { mode: modoReal_() ? 'production' : 'test', saved: false };
     const api = e?.parameter?.api;
-    if (!['solicitud', 'verano-solicitud', 'saldo2027'].includes(api)) throw new Error('Operación pública no válida.');
+    if (!['esperas','resolver-espera','solicitud', 'verano-solicitud', 'saldo2027'].includes(api)) throw new Error('Operación pública no válida.');
     const body = e?.postData?.contents;
     if (typeof body !== 'string' || body.length > 8192) throw new Error('Solicitud no válida o demasiado grande.');
     let input;
     try { input = JSON.parse(body); } catch (_) { throw new Error('Formato de solicitud no válido.'); }
+    if (api === 'esperas' || api === 'resolver-espera') return cuadranteEsperas_(api,input);
     if (api === 'saldo2027') return consultarSaldo2027(input?.code);
     if (api === 'verano-solicitud') return guardarPeticionVerano(input);
     if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.key !== 'string' || !input.personId) throw new Error('Faltan los datos de la solicitud.');

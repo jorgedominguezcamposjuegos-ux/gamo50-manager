@@ -178,6 +178,24 @@ function gestionarAutorizacion(id, confirmation) {
     }, {kind:'decision'});
   });
   if (!confirmation) return result;
+  return entregarDecision_(result);
+}
+
+function cuadranteEsperas_(api,input) {
+  if (!modoReal_()) throw Error('Se requiere gestión real.');
+  const read=api==='esperas';
+  const result=conBloqueo_(function(){
+    return operacionReal_(function(snapshot,store,now){
+      if(read) return {readOnly:true,value:PermisosProduccion.esperas(snapshot,store,now)};
+      if(!snapshot.control.correo) throw Error('Correo pausado. No se ha guardado la decisión.');
+      return PermisosProduccion.decidirEspera(snapshot,store,now,input);
+    },{kind:read?'esperas':'decision'});
+  });
+  if(read) return result;
+  const delivery=entregarDecision_(result);
+  return {message:delivery.message,delivery:delivery.delivery};
+}
+function entregarDecision_(result) {
   try {
     enviarPendientesReales_();
     result.delivery = conBloqueo_(function () {

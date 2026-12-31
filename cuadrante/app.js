@@ -198,7 +198,7 @@ function tablaPersonas(resultados, cerrado) {
     const realizados = servicios.get(p.id) || 0;
     const enComision = comision.get(p.id) || 0;
     return `<tr>${celdaNombre(p)}
-      <td class="estado-persona ${estado.toLowerCase() === 'ch' || estado === 'Libre' || estado === 'Trabaja' ? estado.toLowerCase() : ''}">${escape(estado === 'VA' && incidencia?.suelta ? 'VA suelta' : rotuloEstado[estado] || estado)}${incidencia?.familiar_g50?.estado === 'pendiente' ? '<small class="saldo-pendiente">Pendiente de validación</small>' : ''}</td>
+      <td class="estado-persona ${estado.toLowerCase() === 'ch' || estado === 'Libre' || estado === 'Trabaja' ? estado.toLowerCase() : ''}">${escape(estado === 'VA' && incidencia?.suelta ? 'VA suelta' : rotuloEstado[estado] || estado)}${incidencia?.familiar_g50?.estado === 'pendiente' ? '<small class="saldo-pendiente">Pendiente de validación</small>' : ''}<span data-aviso-espera="${escape(p.id)}"></span></td>
       <td>${ch.saldo === null ? '<span class="saldo-pendiente">Pendiente</span>' : num.format(ch.saldo)}</td>
       <td class="servicios-bloque" title="${meta.dias} días computables de 28">${meta.comision
         ? `Base <strong>${num.format(realizados - enComision)}/${num.format(meta.base)}</strong> · Comisión <strong>${num.format(enComision)}/${num.format(meta.comision)}</strong>`
@@ -227,6 +227,7 @@ function renderEditor() {
       ${cerrado ? `<p class="guia">${dia.cierre.ch.length} CH contabilizadas · ${dia.cierre.noDisfrutados.length} permisos marcados como no disfrutados</p>` : ''}
       ${calculo.repetidos.length ? '<p class="alerta">Hay personas nombradas en dos turnos. Revisa las asignaciones al cerrar.</p>' : ''}
     </div>
+    <aside id="esperas-dia" aria-live="polite"></aside>
     <div class="turnos">${calculo.filas.map(f => tarjeta(f, calculo.resultados, cerrado)).join('')}</div>
     <section class="panel"><h2>Situación individual</h2>
       <p class="guia">Se suman los días cerrados de las cuatro semanas. El objetivo se ajusta a los días computables de cada componente.</p>
@@ -235,6 +236,7 @@ function renderEditor() {
     </section>
     ${dia.historial.length ? `<details class="panel"><summary>Historial del día</summary><ul>${dia.historial.map(h =>
       `<li>${escape(h.tipo)} · ${escape(new Date(h.at).toLocaleString('es-ES'))}</li>`).join('')}</ul></details>` : ''}`;
+  pintarEsperas();
 }
 
 function prepararImpresion() {
@@ -625,6 +627,7 @@ function actualizar() {
       return `<option value="${n}">Bloque ${n} · ${rango([b.inicio,b.fin])}</option>`;
     }).join('');
     acciones();
+    iniciarEsperas();
     aviso('Datos sincronizados con Firebase.');
   } else {
     if ($('cierre-real').open) $('cierre-real').close();
@@ -662,6 +665,7 @@ async function conectar() {
   });
   escuchar(db.doc('control_permisos/version'), snap=>{
     version = snap.data()?.version;
+    if(listo) programarEsperas();
     if (version==null) throw Error();
     return !listo;
   });

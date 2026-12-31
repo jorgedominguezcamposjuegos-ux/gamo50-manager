@@ -239,3 +239,41 @@ test('Baja médica, minuta y registro dividido conservan el historial al autoriz
   assert.equal(changes.filter(x=>x.kind==='inbox').length,0);
   assert.equal(result.operations.length,1);
 });
+
+function esperaTurno(type='AP'){
+  const g=google();
+  for(let n=1;n<=3;n++) g.c.registrarSolicitud({...input,key:input.key+n,personId:'p'+n+'-51',
+    type,looseVacation:type==='VA',segments:[{...input.segments[0],end:'2027-02-12'}]});
+  g.c.revisarReal_('turno');
+  g.c.Session.getActiveUser=()=>({getEmail:()=>''});
+  g.sent.length=0;
+  return g;
+}
+for(const type of ['AP','VA']) for(const keep of [true,false]) test('Cuadrante parcial '+type+' conservar '+keep,()=>{
+  const g=esperaTurno(type);
+  const [r]=g.c.cuadranteEsperas_('esperas',{});
+  assert.equal(r.days.length,5);
+  assert.ok(!JSON.stringify(r).includes('@'));
+  const d={ref:r.ref,version:r.version,action:'partial',keep,days:['2027-02-08','2027-02-09','2027-02-12']};
+  const save=()=>g.c.cuadranteEsperas_('resolver-espera',d);
+  assert.throws(save,/conformidad/);
+  d.consent=true;
+  assert.equal(save().delivery,'sent');
+  assert.throws(save,/cambiado/);
+  assert.equal(g.snapshot().permisos.length,4);
+  assert.equal(g.sent.length,2);
+  assert.match(g.sent[0].body,keep?/prioridad original/:/Sin efecto/);
+  const list=g.c.cuadranteEsperas_('esperas',{});
+  assert.equal(list.length,keep?1:0);
+  if(keep) assert.equal(list[0].days.length,2);
+  g.c.revisarReal_('turno2');
+  assert.equal(g.snapshot().permisos.length,4);
+});
+for(const action of ['grant','deny']) test('Cuadrante '+action,()=>{
+  const g=esperaTurno();
+  const [r]=g.c.cuadranteEsperas_('esperas',{});
+  const result=g.c.cuadranteEsperas_('resolver-espera',{...r,action});
+  assert.equal(result.delivery,'sent');
+  assert.equal(g.snapshot().permisos.length,action==='grant'?3:2);
+  assert.equal(g.c.cuadranteEsperas_('esperas',{}).length,0);
+});
